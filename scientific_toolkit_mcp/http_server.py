@@ -7,7 +7,6 @@ Browser Origins require explicit configuration; no vendor is privileged.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -171,8 +170,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(lengths[0])
         if 0 < length <= MAX_REQUEST:
-            with contextlib.suppress(OSError):
+            # A rejected or unauthenticated client must not hold a worker
+            # thread forever by declaring a body and never sending it; the
+            # same bound as the authenticated body read applies here.
+            self.connection.settimeout(BODY_READ_TIMEOUT_SECONDS)
+            try:
                 self.rfile.read(length)
+            except OSError:
+                # Includes socket timeouts; the request stream is out of sync.
+                self.close_connection = True
 
     def _reply(self, code: int, payload=None, *, mcp=False, headers=None):
         raw = b'' if payload is None else json.dumps(payload, ensure_ascii=False,

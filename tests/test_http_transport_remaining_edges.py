@@ -47,12 +47,21 @@ def test_json_wire_contract_restricts_content_type(media: str, allowed: bool) ->
 
 
 def test_drain_request_body_ignores_unsized_or_oversized_declarations() -> None:
+    class StubConnection:
+        def __init__(self) -> None:
+            self.timeout = None
+
+        def settimeout(self, value) -> None:
+            self.timeout = value
+
     class StubHandler:
         def __init__(self, *lengths: str) -> None:
             self.headers = SimpleNamespace(
                 get_all=lambda name, default: list(lengths)
             )
             self.rfile = io.BytesIO(b"payload")
+            self.connection = StubConnection()
+            self.close_connection = False
 
     http_server.Handler._drain_request_body(StubHandler())
     http_server.Handler._drain_request_body(StubHandler("4", "4"))
@@ -65,6 +74,28 @@ def test_drain_request_body_ignores_unsized_or_oversized_declarations() -> None:
     sized = StubHandler("4")
     http_server.Handler._drain_request_body(sized)
     assert sized.rfile.read() == b"oad"
+    assert sized.connection.timeout == http_server.BODY_READ_TIMEOUT_SECONDS
+
+
+def test_drain_request_body_bounds_a_stalled_client_and_closes_the_stream() -> None:
+    class StalledReader:
+        def read(self, _length: int) -> bytes:
+            raise TimeoutError("client stopped sending")
+
+    class StubConnection:
+        def settimeout(self, value) -> None:
+            pass
+
+    class StubHandler:
+        def __init__(self) -> None:
+            self.headers = SimpleNamespace(get_all=lambda name, default: ["4"])
+            self.rfile = StalledReader()
+            self.connection = StubConnection()
+            self.close_connection = False
+
+    handler = StubHandler()
+    http_server.Handler._drain_request_body(handler)
+    assert handler.close_connection is True
 
 
 def test_same_ip_rate_bucket_expires_without_full_global_sweep(
