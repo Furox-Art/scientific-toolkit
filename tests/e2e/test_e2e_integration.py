@@ -65,6 +65,12 @@ UPSTREAM_TOOLS = {
     "scientific-reasoning-auditor": "sra",
 }
 
+# Upstream repositories whose installed distribution name no longer matches the
+# repository slug (GitHub renames keep old clone URLs working via redirects).
+DISTRIBUTION_NAMES = {
+    "nomosguard": "evidence-ledger-policy-gate",
+}
+
 
 def call(name: str, arguments: dict | None = None) -> dict:
     """Run one real JSON-RPC tools/call through the gateway dispatcher."""
@@ -248,12 +254,13 @@ class UpstreamAvailabilityTests(unittest.TestCase):
 
         missing = []
         for repo in UPSTREAM_TOOLS:
-            if _distribution_installed(metadata, repo):
+            distribution = DISTRIBUTION_NAMES.get(repo, repo)
+            if _distribution_installed(metadata, distribution):
                 continue
             if repo == "axiomize-quantum-skills-2.0":
                 executable = resolve("axiomize-reason")
                 interpreter = _interpreter_for(executable)
-                if interpreter and _distribution_installed_in(interpreter, repo):
+                if interpreter and _distribution_installed_in(interpreter, distribution):
                     continue
             missing.append(repo)
         self.assertEqual(
