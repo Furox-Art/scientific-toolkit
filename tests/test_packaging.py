@@ -9,6 +9,7 @@ needs no network access, no extra tooling, and no repository state.
 """
 
 import importlib.resources
+import json
 import os
 import shutil
 import tempfile
@@ -23,6 +24,16 @@ PACKAGE = REPO_ROOT / "scientific_toolkit_mcp"
 RELEASE_PROBE = "scientific_toolkit_mcp/production_probe.py"
 # Exactly the sources the declared build backend needs for the distribution.
 BUILD_SOURCES = ("pyproject.toml", "README.md", "LICENSE", "scientific_toolkit_mcp")
+
+
+def _unique_members(pairs: list[tuple[str, object]]) -> dict:
+    """A JSON object that refuses duplicate members instead of dropping one."""
+    members: dict = {}
+    for key, value in pairs:
+        if key in members:
+            raise AssertionError(f"duplicate JSON key: {key}")
+        members[key] = value
+    return members
 
 
 class PackagingTests(unittest.TestCase):
@@ -80,6 +91,21 @@ class PackagingTests(unittest.TestCase):
         name, _ = self._build_wheel()
         self.assertIn(f"scientific_toolkit-{__version__}-", name)
         self.assertTrue(name.endswith(".whl"))
+
+
+class NpmWrapperTests(unittest.TestCase):
+    """The npm launcher must package and version-match the Python server."""
+
+    def test_package_json_has_unique_keys_and_matching_version(self):
+        manifest = json.loads(
+            (REPO_ROOT / "package.json").read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_members,
+        )
+        self.assertEqual(manifest["version"], __version__)
+        self.assertEqual(manifest["bin"], {
+            "scientific-toolkit": "npm/bin/scientific-toolkit-mcp.cjs",
+            "scientific-toolkit-mcp": "npm/bin/scientific-toolkit-mcp.cjs",
+        })
 
 
 if __name__ == "__main__":

@@ -5,7 +5,6 @@
   "license": "MIT",
   "bin": {
     "scientific-toolkit": "npm/bin/scientific-toolkit-mcp.cjs",
-    "scientific-toolkit": "npm/bin/scientific-toolkit-mcp.cjs",
     "scientific-toolkit-mcp": "npm/bin/scientific-toolkit-mcp.cjs"
   },
   "files": [
