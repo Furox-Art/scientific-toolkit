@@ -137,6 +137,24 @@ def handle(msg: Any) -> dict | None:
 MAX_STDIO_FRAME = 1024 * 1024
 
 
+def wire_frame(message: dict) -> str:
+    """One newline-terminated JSON frame this stdout can actually encode.
+
+    Piped stdout on Windows is the locale codec (cp1254, cp1252, ...), not the
+    UTF-8 MCP assumes, so a response carrying non-ASCII tool text -- an echoed
+    argument key, upstream output -- raised UnicodeEncodeError and ended the
+    session. The escaped form is the same JSON value and is encodable by any
+    codec; UTF-8 capable stdouts keep the compact form.
+    """
+    text = json.dumps(message, ensure_ascii=False, allow_nan=False)
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        text.encode(encoding)
+    except (LookupError, UnicodeEncodeError):
+        text = json.dumps(message, ensure_ascii=True, allow_nan=False)
+    return text + "\n"
+
+
 def main() -> None:
     # Read at most MAX_STDIO_FRAME + 1 bytes per call. A naive iteration
     # over stdin buffers a full attacker-controlled line before checking size.
@@ -162,7 +180,7 @@ def main() -> None:
                 outgoing = response(None, error={"code": -32700, "message": "Parse error"})
         if outgoing is not None:
             try:
-                sys.stdout.write(json.dumps(outgoing, ensure_ascii=False, allow_nan=False) + "\n")
+                sys.stdout.write(wire_frame(outgoing))
                 sys.stdout.flush()
             except BrokenPipeError:
                 return
