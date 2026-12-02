@@ -137,7 +137,7 @@ def handle(msg: Any) -> dict | None:
 MAX_STDIO_FRAME = 1024 * 1024
 
 
-def wire_frame(message: dict) -> str:
+def wire_frame(message: dict[str, Any]) -> str:
     """One newline-terminated JSON frame this stdout can actually encode.
 
     Piped stdout on Windows is the locale codec (cp1254, cp1252, ...), not the
