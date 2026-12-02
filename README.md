@@ -1,5 +1,8 @@
 # Furox Scientific Toolkit — MCP Gateway
 
+[![npm version](https://img.shields.io/npm/v/scientific-toolkit.svg)](https://www.npmjs.com/package/scientific-toolkit)
+[![PyPI](https://img.shields.io/pypi/v/scientific-toolkit.svg)](https://pypi.org/project/scientific-toolkit/)
+
 **Provider-neutral Model Context Protocol gateway with 10 adapters and a catalog of 13 public Furox-Art projects.**
 The upstream packages stay independent, with their original names and version histories.
 This repository is an integration hub, not a merge of source trees.
