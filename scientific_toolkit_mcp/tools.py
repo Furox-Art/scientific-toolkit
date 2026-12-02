@@ -520,6 +520,8 @@ def _doctor(_args: dict) -> dict:
     return {
         "status": "AVAILABLE_TOOLS_REQUIRE_INSTALLED_UPSTREAM_PACKAGES",
         "repositories": len(catalog()),
+        "gateway_version": __version__,
+        "mcp_protocol_version": MCP_PROTOCOL_VERSION,
         "commands": commands,
         "plan_auditor_audit_enabled": os.environ.get("SCITOOL_ALLOW_AUDIT_EXECUTION") == "1",
         "workspace_configured": bool(os.environ.get("SCITOOL_WORKSPACE_DIR")),
