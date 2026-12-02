@@ -166,6 +166,22 @@ def test_client_times_out_and_kills_a_silent_server(tmp_path: Path) -> None:
     assert time.monotonic() - started < 8
 
 
+def test_client_deadline_bounds_a_blocked_payload_write(tmp_path: Path) -> None:
+    # A payload larger than the pipe buffer blocks until the upstream reads;
+    # the write must stay inside the same absolute deadline as the replies.
+    script = tmp_path / "silent_server.py"
+    script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    started = time.monotonic()
+    with pytest.raises(tools.ToolFailure, match="TIMEOUT: fake exceeded 1s"):
+        tools._mcp(
+            "fake",
+            [sys.executable, str(script)],
+            [("assert_claim", {"blob": "x" * 200000})],
+            seconds=1,
+        )
+    assert time.monotonic() - started < 10
+
+
 def test_client_reports_an_unlaunchable_program() -> None:
     with pytest.raises(tools.ToolFailure, match="EXECUTION_ERROR"):
         tools._mcp("fake", ["/definitely/not/a/program"], [("call", {})], seconds=2)

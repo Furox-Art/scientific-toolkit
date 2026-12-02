@@ -306,6 +306,19 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
         threading.Thread(target=_pump, daemon=True).start()
         replies: dict[Any, dict] = {}
         expected = set(range(1, len(calls) + 2))
+        refusals: list[Exception] = []
+
+        def _feed() -> None:
+            # A payload larger than the pipe buffer blocks until the upstream
+            # reads; writing it inline would ignore the deadline entirely.
+            try:
+                process.stdin.write(payload)
+                process.stdin.flush()
+            except (OSError, ValueError) as exc:
+                refusals.append(exc)
+
+        feeder = threading.Thread(target=_feed, daemon=True)
+        feeder.start()
 
         def _timed_out() -> ToolFailure:
             process.kill()
@@ -313,14 +326,6 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
             return ToolFailure(f"TIMEOUT: {key} exceeded {seconds}s")
 
         try:
-            try:
-                process.stdin.write(payload)
-                process.stdin.flush()
-            except (OSError, ValueError) as exc:
-                process.kill()
-                process.wait()
-                raise ToolFailure(
-                    f"EXECUTION_ERROR: {type(exc).__name__}: {exc}") from exc
             while expected - replies.keys():
                 remaining = deadline - time.monotonic()
                 try:
@@ -339,8 +344,12 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                 if isinstance(message, dict) and "id" in message:
                     replies[message["id"]] = message
         finally:
-            with contextlib.suppress(OSError):
-                process.stdin.close()
+            # The payload writer owns stdin until it finishes: closing the
+            # stream under a blocked write would hang on the same lock.
+            feeder.join(timeout=max(0.0, deadline - time.monotonic()))
+            if not feeder.is_alive():
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
             try:
                 process.wait(timeout=max(1.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
@@ -348,6 +357,12 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                 # raised; a server that ignores EOF must not hold the gateway.
                 process.kill()
                 process.wait()
+            feeder.join(timeout=1.0)
+        if refusals and expected - replies.keys():
+            process.kill()
+            process.wait()
+            raise ToolFailure(
+                f"EXECUTION_ERROR: {type(refusals[0]).__name__}: {refusals[0]}")
         errlog.seek(0)
         stderr = errlog.read().strip()
     initialized = replies.get(1)
