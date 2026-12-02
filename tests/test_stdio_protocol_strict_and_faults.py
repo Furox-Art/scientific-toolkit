@@ -158,6 +158,40 @@ def test_stdio_broken_pipe_does_not_crash_or_continue_reading(
     server.main()
 
 
+def test_stdio_survives_a_locale_codec_that_cannot_encode_tool_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Piped stdout on Windows uses the locale codec (cp1254 here), so echoing a
+    # non-ASCII argument key used to raise UnicodeEncodeError and end the
+    # session instead of answering with isError.
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1254", newline="\n")
+    request = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+         "params": {"name": "cds_stats", "arguments": {"\u03b2": 1}}},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    monkeypatch.setattr(server.sys, "stdout", stream)
+    monkeypatch.setattr(
+        server.sys,
+        "stdin",
+        SimpleNamespace(
+            buffer=io.BytesIO(
+                request + b"\n" + b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+            )
+        ),
+    )
+    server.main()
+    stream.flush()
+    responses = [
+        json.loads(line) for line in buffer.getvalue().decode("cp1254").splitlines()
+    ]
+    assert len(responses) == 2
+    assert responses[0]["result"]["isError"] is True
+    assert "\u03b2" in responses[0]["result"]["content"][0]["text"]
+    assert responses[1]["result"] == {}
+
+
 def test_python_module_entrypoint_routes_to_stdio_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

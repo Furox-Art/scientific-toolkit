@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -164,6 +165,54 @@ def test_client_times_out_and_kills_a_silent_server(tmp_path: Path) -> None:
     with pytest.raises(tools.ToolFailure, match="TIMEOUT: fake exceeded 1s"):
         tools._mcp("fake", _server(tmp_path, "slow"), [("call", {})], seconds=1)
     assert time.monotonic() - started < 8
+
+
+def test_client_deadline_bounds_a_blocked_payload_write(tmp_path: Path) -> None:
+    # A payload larger than the pipe buffer blocks until the upstream reads;
+    # the write must stay inside the same absolute deadline as the replies.
+    script = tmp_path / "silent_server.py"
+    script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    started = time.monotonic()
+    with pytest.raises(tools.ToolFailure, match="TIMEOUT: fake exceeded 1s"):
+        tools._mcp(
+            "fake",
+            [sys.executable, str(script)],
+            [("assert_claim", {"blob": "x" * 200000})],
+            seconds=1,
+        )
+    assert time.monotonic() - started < 10
+
+
+def test_client_leaves_a_blocked_stdin_open_until_the_writer_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Closing the buffered stream while the payload writer still holds it would
+    # block on the same lock, so a still-running writer keeps stdin open.
+    released = threading.Event()
+
+    class BlockingStdin:
+        def write(self, payload: str) -> None:
+            released.wait(10)
+
+        def flush(self) -> None:
+            pass
+
+        def close(self) -> None:
+            raise AssertionError("stdin closed under a blocked writer")
+
+    replies = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}) + "\n",
+        json.dumps({"jsonrpc": "2.0", "id": 2, "result": {
+            "content": [{"type": "text", "text": "ok"}]}}) + "\n",
+    ]
+    process = _FakeProcess(replies)
+    process.stdin = BlockingStdin()
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: process)
+    try:
+        report = tools._mcp("fake", [sys.executable], [("call", {})], seconds=1)
+    finally:
+        released.set()
+    assert report["calls"][0]["text"] == "ok"
 
 
 def test_client_reports_an_unlaunchable_program() -> None:
@@ -498,4 +547,6 @@ def test_doctor_counts_all_catalogued_repositories(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(tools.importlib.util, "find_spec", lambda name: object())
     report = tools._doctor({})
     assert report["repositories"] == 13
+    assert report["gateway_version"] == tools.__version__
+    assert report["mcp_protocol_version"] == tools.MCP_PROTOCOL_VERSION
     assert report["commands"]["nomosguard"]["installed"] is True

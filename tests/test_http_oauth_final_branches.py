@@ -5,7 +5,9 @@ from __future__ import annotations
 import http.client
 import json
 import runpy
+import socket
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -80,6 +82,31 @@ def test_http_returns_429_when_client_budget_exhausted(
     assert (
         _request(loopback, "POST", "/mcp", body=body, headers=_auth_headers())[0] == 429
     )
+
+
+def test_unauthenticated_stalled_body_cannot_hold_the_worker(
+    loopback: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The early-drain path runs before authentication; an anonymous client
+    # that declares a body and never sends it must still get a bounded reply.
+    monkeypatch.setenv("SCITOOL_MCP_BEARER_TOKEN", "test")
+    monkeypatch.setattr(http_server, "BODY_READ_TIMEOUT_SECONDS", 0.2)
+    connection = socket.create_connection(("127.0.0.1", loopback), timeout=5)
+    try:
+        connection.sendall(
+            b"POST /mcp HTTP/1.1\r\nHost: loopback\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Accept: application/json, text/event-stream\r\n"
+            b"Content-Length: 100\r\n\r\n"
+        )
+        started = time.monotonic()
+        head = connection.recv(4096)
+        elapsed = time.monotonic() - started
+    finally:
+        connection.close()
+    assert b" 401 " in head.split(b"\r\n", 1)[0]
+    assert elapsed < 3
 
 
 def test_http_returns_503_when_no_concurrent_slot_is_available(
