@@ -67,8 +67,11 @@ UPSTREAM_TOOLS = {
 
 # Upstream repositories whose installed distribution name no longer matches the
 # repository slug (GitHub renames keep old clone URLs working via redirects).
+# Releases after the 2026 rename ship ``evidence-ledger-policy-gate``; earlier
+# pinned releases (and the CI render build's nomosguard pin) still ship the
+# slug ``nomosguard``, so either name proves the distribution is installed.
 DISTRIBUTION_NAMES = {
-    "nomosguard": "evidence-ledger-policy-gate",
+    "nomosguard": ("evidence-ledger-policy-gate", "nomosguard"),
 }
 
 
@@ -254,13 +257,15 @@ class UpstreamAvailabilityTests(unittest.TestCase):
 
         missing = []
         for repo in UPSTREAM_TOOLS:
-            distribution = DISTRIBUTION_NAMES.get(repo, repo)
-            if _distribution_installed(metadata, distribution):
+            names = DISTRIBUTION_NAMES.get(repo, (repo,))
+            if any(_distribution_installed(metadata, name) for name in names):
                 continue
             if repo == "axiomize-quantum-skills-2.0":
                 executable = resolve("axiomize-reason")
                 interpreter = _interpreter_for(executable)
-                if interpreter and _distribution_installed_in(interpreter, distribution):
+                if interpreter and any(
+                    _distribution_installed_in(interpreter, name) for name in names
+                ):
                     continue
             missing.append(repo)
         self.assertEqual(
