@@ -395,7 +395,7 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                             eof_awaiting = True
                             deferred = tool
                             break
-                        reply = replies.get(index)
+                        reply = replies[index]
                         error = reply.get("error")
                         if error is not None:
                             message = error.get("message") if isinstance(error, dict) else error
