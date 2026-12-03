@@ -47,8 +47,8 @@ body:
     id: version
     attributes:
       label: Gateway version and install source
-      description: The version from `importlib.metadata.version("scientific-toolkit-mcp")`, and whether it came from PyPI or an editable checkout.
-      placeholder: "0.3.x from PyPI"
+      description: The version from `importlib.metadata.version("scientific-toolkit")`, and whether it came from PyPI or an editable checkout.
+      placeholder: "0.5.x from PyPI"
     validations:
       required: true
 
