@@ -11,16 +11,86 @@ from pathlib import Path
 
 import pytest
 
-from scientific_toolkit_mcp import tools
+from scientific_toolkit_mcp import server, tools
 
 FAKE_SERVER = r'''
-import json, sys, time
+import json, os, queue, signal, sys, threading, time
+
 behavior = sys.argv[1]
+log_path = sys.argv[2] if len(sys.argv) > 2 else None
+lock = threading.Lock()
+
+
+def record(event):
+    if log_path:
+        with lock:
+            with open(log_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event) + "\n")
+
+
+def emit(payload):
+    record({"event": "sent", "id": payload.get("id")})
+    sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
+def echo(rid, msg):
+    return {"jsonrpc": "2.0", "id": rid, "result": {
+        "content": [{"type": "text", "text": json.dumps(
+            {"echo": msg.get("params", {}).get("arguments", {})})}]}}
+
+
+def run_dependent_order():
+    """Record what arrived, and prove id 4 never precedes the reply to id 3."""
+    inbox = queue.Queue()
+    saw_next = threading.Event()
+
+    def reader():
+        for line in sys.stdin:
+            try:
+                msg = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            rid = msg.get("id")
+            record({"event": "recv", "method": msg.get("method"), "id": rid})
+            if rid == 4:
+                saw_next.set()
+            inbox.put(msg)
+        inbox.put(None)
+
+    threading.Thread(target=reader, daemon=True).start()
+    while True:
+        msg = inbox.get()
+        if msg is None:
+            return
+        rid = msg.get("id")
+        if "id" not in msg:
+            continue
+        if msg.get("method") == "initialize":
+            emit({"jsonrpc": "2.0", "id": rid,
+                  "result": {"protocolVersion": "2025-06-18"}})
+            continue
+        # Event-driven: the wait returns at once when a buggy gateway already
+        # put id 4 on the wire, and only expires for a gateway that waited.
+        if rid == 3 and saw_next.wait(2.0):
+            record({"event": "violation", "id": 4})
+        emit(echo(rid, msg))
+
+
+if behavior == "dependent_order":
+    run_dependent_order()
+    raise SystemExit(0)
+
 for line in sys.stdin:
     try:
         msg = json.loads(line)
     except Exception:
         continue
+    if not isinstance(msg, dict):
+        continue
+    record({"event": "recv", "method": msg.get("method"), "id": msg.get("id")})
     if "id" not in msg:
         continue
     rid = msg["id"]
@@ -28,10 +98,14 @@ for line in sys.stdin:
         if behavior == "missing_initialize":
             break
         if behavior == "initialize_without_result":
-            print(json.dumps({"jsonrpc": "2.0", "id": rid}), flush=True)
+            emit({"jsonrpc": "2.0", "id": rid})
             break
-        print(json.dumps({"jsonrpc": "2.0", "id": rid,
-                          "result": {"protocolVersion": "2025-06-18"}}), flush=True)
+        if behavior == "init_error":
+            emit({"jsonrpc": "2.0", "id": rid,
+                  "error": {"code": -32603, "message": "no handshake"}})
+            break
+        emit({"jsonrpc": "2.0", "id": rid,
+              "result": {"protocolVersion": "2025-06-18"}})
         if behavior == "exit_after_initialize":
             break
         continue
@@ -41,41 +115,66 @@ for line in sys.stdin:
         print(json.dumps([1, 2]), flush=True)
         print(json.dumps({"jsonrpc": "2.0"}), flush=True)
     if behavior == "error_object":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid,
-                          "error": {"code": -32602, "message": "bad args"}}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid,
+              "error": {"code": -32602, "message": "bad args"}})
     elif behavior == "error_string":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid,
-                          "error": "plain failure"}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid, "error": "plain failure"})
     elif behavior == "non_object_result":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": "text"}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid, "result": "text"})
     elif behavior == "is_error":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {
+        emit({"jsonrpc": "2.0", "id": rid, "result": {
             "isError": True,
-            "content": [{"type": "text", "text": "tool failed"}]}}), flush=True)
+            "content": [{"type": "text", "text": "tool failed"}]}})
     elif behavior == "invalid_json_text":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {
-            "content": [{"type": "text", "text": "{not json"}]}}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid, "result": {
+            "content": [{"type": "text", "text": "{not json"}]}})
     elif behavior == "mixed_content":
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {
-            "content": [1, {"type": "image"}, {"type": "text", "text": "ok"}]}}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid, "result": {
+            "content": [1, {"type": "image"}, {"type": "text", "text": "ok"}]}})
     elif behavior == "stderr":
         print("diagnostic", file=sys.stderr, flush=True)
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {
-            "content": [{"type": "text", "text": "ok"}]}}), flush=True)
+        emit({"jsonrpc": "2.0", "id": rid, "result": {
+            "content": [{"type": "text", "text": "ok"}]}})
     elif behavior == "slow":
         time.sleep(10)
+    elif behavior == "slow_second" and rid == 3:
+        time.sleep(10)
+    elif behavior == "error_on_second" and rid == 3:
+        emit({"jsonrpc": "2.0", "id": rid,
+              "error": {"code": -32602, "message": "bad args"}})
+    elif behavior == "is_error_on_second" and rid == 3:
+        emit({"jsonrpc": "2.0", "id": rid, "result": {
+            "isError": True,
+            "content": [{"type": "text", "text": "tool failed"}]}})
     else:
-        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {
-            "content": [{"type": "text",
-                         "text": json.dumps({"echo": msg.get("params", {}).get("arguments", {})})}]}}),
-            flush=True)
+        emit(echo(rid, msg))
+
+if behavior == "exit_seven":
+    print("upstream crashed after answering", file=sys.stderr, flush=True)
+    raise SystemExit(7)
+if behavior == "signal_death":
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
+    time.sleep(10)
 '''
 
 
-def _server(tmp_path: Path, behavior: str) -> list[str]:
+def _server(tmp_path: Path, behavior: str, log: Path | None = None) -> list[str]:
     script = tmp_path / "fake_mcp_server.py"
     script.write_text(FAKE_SERVER, encoding="utf-8")
-    return [sys.executable, str(script), behavior]
+    argv = [sys.executable, str(script), behavior]
+    if log is not None:
+        argv.append(str(log))
+    return argv
+
+
+def _events(log: Path) -> list[dict]:
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
+def _received_call_ids(log: Path) -> list[object]:
+    return [event["id"] for event in _events(log)
+            if event["event"] == "recv" and event["method"] == "tools/call"]
 
 
 def test_client_initializes_and_collects_every_call(tmp_path: Path) -> None:
@@ -263,6 +362,18 @@ def test_client_reports_a_broken_stdin_pipe(monkeypatch: pytest.MonkeyPatch) -> 
     assert process.killed
 
 
+def test_client_reports_an_unanswered_call_when_the_server_exits_mid_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A server that answers initialize and then exits refuses the next write;
+    # the unanswered tools/call is the failure, not the refused write.
+    replies = [json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}) + "\n"]
+    process = _FakeProcess(replies)
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: process)
+    with pytest.raises(tools.ToolFailure, match="did not answer tools/call 'call'"):
+        tools._mcp("fake", [sys.executable], [("call", {})], seconds=5)
+
+
 def test_client_ignores_an_error_while_closing_stdin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -308,6 +419,138 @@ def test_client_kills_a_server_that_ignores_eof(monkeypatch: pytest.MonkeyPatch)
     report = tools._mcp("fake", [sys.executable], [("call", {})], seconds=5)
     assert report["calls"][0]["text"] == "ok"
     assert process.killed
+    # The gateway ended the process, so this is not an upstream failure.
+    assert report["status"] == "COMMAND_SUCCEEDED"
+    assert report["terminated_by_gateway"] is True
+    assert "process_failure" not in report
+
+
+def test_client_awaits_each_reply_before_sending_the_next_request(tmp_path: Path) -> None:
+    log = tmp_path / "requests.log"
+    report = tools._mcp(
+        "fake",
+        _server(tmp_path, "dependent_order", log),
+        [("assert_claim", {"n": 1}), ("derive_paths", {"n": 2}), ("decide", {"n": 3})],
+        seconds=30,
+    )
+    assert report["status"] == "COMMAND_SUCCEEDED"
+    assert [call["tool"] for call in report["calls"]] == [
+        "assert_claim", "derive_paths", "decide"]
+    assert "calls_not_attempted" not in report
+    events = _events(log)
+    assert [event for event in events if event["event"] == "violation"] == []
+    sent_third = next(i for i, event in enumerate(events)
+                      if event["event"] == "sent" and event["id"] == 3)
+    received_fourth = next(i for i, event in enumerate(events)
+                           if event["event"] == "recv" and event["id"] == 4)
+    assert sent_third < received_fourth
+
+
+@pytest.mark.parametrize("behavior", ["init_error", "initialize_without_result"])
+def test_client_sends_no_tools_call_when_initialize_fails(
+    tmp_path: Path, behavior: str,
+) -> None:
+    log = tmp_path / "requests.log"
+    with pytest.raises(tools.ToolFailure, match="did not complete an MCP initialize"):
+        tools._mcp("fake", _server(tmp_path, behavior, log), [("call", {})], seconds=20)
+    assert [event["method"] for event in _events(log) if event["event"] == "recv"] == [
+        "initialize"]
+
+
+def test_client_stops_at_an_intermediate_upstream_error(tmp_path: Path) -> None:
+    log = tmp_path / "requests.log"
+    with pytest.raises(tools.ToolFailure,
+                       match="UPSTREAM_ERROR: fake derive_paths: bad args"):
+        tools._mcp(
+            "fake",
+            _server(tmp_path, "error_on_second", log),
+            [("assert_claim", {}), ("derive_paths", {}), ("decide", {})],
+            seconds=20,
+        )
+    assert _received_call_ids(log) == [2, 3]
+
+
+def test_client_stops_at_an_intermediate_tool_error(tmp_path: Path) -> None:
+    log = tmp_path / "requests.log"
+    report = tools._mcp(
+        "fake",
+        _server(tmp_path, "is_error_on_second", log),
+        [("assert_claim", {}), ("derive_paths", {}), ("decide", {})],
+        seconds=20,
+    )
+    assert report["status"] == "COMMAND_FAILED"
+    assert len(report["calls"]) == 2
+    assert [call["tool"] for call in report["calls"]] == ["assert_claim", "derive_paths"]
+    assert report["calls"][0]["status"] == "COMMAND_SUCCEEDED"
+    assert report["calls"][1]["status"] == "COMMAND_FAILED"
+    assert report["calls_not_attempted"] == ["decide"]
+    assert _received_call_ids(log) == [2, 3]
+
+
+def test_client_times_out_while_awaiting_a_later_call(tmp_path: Path) -> None:
+    started = time.monotonic()
+    with pytest.raises(tools.ToolFailure, match="TIMEOUT: fake exceeded 1s"):
+        tools._mcp("fake", _server(tmp_path, "slow_second"),
+                   [("assert_claim", {}), ("derive_paths", {})], seconds=1)
+    assert time.monotonic() - started < 8
+
+
+def test_client_reports_a_natural_zero_exit_as_success(tmp_path: Path) -> None:
+    log = tmp_path / "requests.log"
+    report = tools._mcp("fake", _server(tmp_path, "ok", log),
+                        [("assert_claim", {}), ("decide", {})], seconds=20)
+    assert report["status"] == "COMMAND_SUCCEEDED"
+    assert report["exit_code"] == 0
+    assert "process_failure" not in report
+    assert "terminated_by_gateway" not in report
+    assert "calls_not_attempted" not in report
+    assert [call["tool"] for call in report["calls"]] == ["assert_claim", "decide"]
+    assert _received_call_ids(log) == [2, 3]
+
+
+def test_client_reports_a_natural_nonzero_exit_as_failed(tmp_path: Path) -> None:
+    report = tools._mcp("fake", _server(tmp_path, "exit_seven"),
+                        [("assert_claim", {}), ("decide", {})], seconds=20)
+    assert report["status"] == "COMMAND_FAILED"
+    assert report["exit_code"] == 7
+    assert report["process_failure"] == "NONZERO_EXIT"
+    assert "terminated_by_gateway" not in report
+    # The collected evidence survives a process-level failure.
+    assert [call["tool"] for call in report["calls"]] == ["assert_claim", "decide"]
+    assert report["calls"][0]["status"] == "COMMAND_SUCCEEDED"
+    assert report["stderr"] == "upstream crashed after answering"
+
+
+def test_client_reports_a_signalled_upstream_as_failed(tmp_path: Path) -> None:
+    report = tools._mcp("fake", _server(tmp_path, "signal_death"),
+                        [("assert_claim", {}), ("decide", {})], seconds=20)
+    assert report["status"] == "COMMAND_FAILED"
+    assert report["exit_code"] != 0
+    assert report["process_failure"] in {"NONZERO_EXIT", "SIGNALED"}
+    assert "terminated_by_gateway" not in report
+    assert [call["tool"] for call in report["calls"]] == ["assert_claim", "decide"]
+
+
+def test_a_naturally_failing_upstream_surfaces_is_error_to_the_mcp_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_mcp = tools._mcp
+    upstream_argv = _server(tmp_path, "exit_seven")
+    monkeypatch.setattr(tools, "_bin", lambda key: "fake")
+    monkeypatch.setattr(
+        tools, "_mcp",
+        lambda key, argv, calls, *, seconds=30: real_mcp(key, upstream_argv, calls, seconds=seconds),
+    )
+    reply = server.handle({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "literature_evidence_verify_quote",
+                   "arguments": {"quote": "q", "source_text": "s", "source_id": "d"}},
+    })
+    assert reply["result"]["isError"] is True
+    payload = json.loads(reply["result"]["content"][0]["text"])
+    assert payload["status"] == "COMMAND_FAILED"
+    assert payload["process_failure"] == "NONZERO_EXIT"
+    assert payload["exit_code"] == 7
 
 
 def test_module_argv_uses_the_running_interpreter_for_an_importable_module(

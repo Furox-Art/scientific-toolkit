@@ -260,31 +260,36 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
          *, seconds: int = DEFAULT_CALL_TIMEOUT) -> dict:
     """Drive one bounded upstream MCP stdio session: initialize, then call tools.
 
+    The session is strictly sequential so a dependent chain can never race:
+    ``initialize`` is written and its reply awaited and validated before
+    anything else is sent, then ``notifications/initialized`` (no reply), then
+    exactly one ``tools/call`` at a time -- each request is written and its own
+    reply awaited before the next request is written. ``derive_paths`` and
+    ``decide`` therefore never run against an unanswered ``assert_claim``, and
+    the first upstream failure stops the remaining calls instead of sending
+    them into incomplete upstream state. ``calls`` only ever contains calls
+    that were actually executed; skipped calls are named in
+    ``calls_not_attempted``.
+
     Each call spawns a fresh server process. Responses are collected before
     stdin is closed: an MCP server may stop reading as soon as it sees EOF, so
     closing stdin immediately after writing the requests would drop replies
     that were still being produced. The session enforces the same absolute
     timeout bound as the CLI adapters and never reports an upstream tool error
     as a successful result.
+
+    A process that ends on its own with a nonzero return code -- including
+    death by signal -- is reported as ``COMMAND_FAILED`` with the real exit
+    code and all collected evidence preserved, and is annotated with
+    ``process_failure``. A process the gateway itself had to kill is annotated
+    with ``terminated_by_gateway`` instead and is never reported as a server
+    failure.
     """
     if (isinstance(seconds, bool) or not isinstance(seconds, int)
             or not MIN_CALL_TIMEOUT <= seconds <= MAX_CALL_TIMEOUT):
         raise ToolFailure(
             "INVALID_ARGUMENT: timeout must be an integer between "
             f"{MIN_CALL_TIMEOUT} and {MAX_CALL_TIMEOUT} seconds")
-    messages: list[dict] = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": MCP_PROTOCOL_VERSION, "capabilities": {},
-            "clientInfo": {"name": "furox-scientific-toolkit", "version": __version__},
-        }},
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-    ]
-    for index, (tool, arguments) in enumerate(calls, start=2):
-        messages.append({"jsonrpc": "2.0", "id": index, "method": "tools/call",
-                         "params": {"name": tool, "arguments": arguments}})
-    payload = "".join(
-        json.dumps(message, ensure_ascii=False, allow_nan=False) + "\n"
-        for message in messages)
     deadline = time.monotonic() + seconds
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errlog:
         try:
@@ -305,35 +310,57 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
 
         threading.Thread(target=_pump, daemon=True).start()
         replies: dict[Any, dict] = {}
-        expected = set(range(1, len(calls) + 2))
         refusals: list[Exception] = []
+        writers: list[threading.Thread] = []
+        terminated_by_gateway = False
+        output: list[dict] = []
+        failed = False
+        attempted = 0
+        eof_awaiting = False
+        deferred: str | None = None
 
-        def _feed() -> None:
+        def _send(message: dict) -> None:
             # A payload larger than the pipe buffer blocks until the upstream
-            # reads; writing it inline would ignore the deadline entirely.
-            try:
-                process.stdin.write(payload)
-                process.stdin.flush()
-            except (OSError, ValueError) as exc:
-                refusals.append(exc)
+            # reads; writing it inline would ignore the deadline entirely, so
+            # every message gets its own writer thread and reading replies is
+            # never gated on a write completing. Each writer waits for its
+            # predecessor so the bytes still reach the server in request order.
+            payload = json.dumps(message, ensure_ascii=False, allow_nan=False) + "\n"
+            previous = writers[-1] if writers else None
 
-        feeder = threading.Thread(target=_feed, daemon=True)
-        feeder.start()
+            def _feed() -> None:
+                if previous is not None:
+                    previous.join()
+                try:
+                    process.stdin.write(payload)
+                    process.stdin.flush()
+                except (OSError, ValueError) as exc:
+                    refusals.append(exc)
 
-        def _timed_out() -> ToolFailure:
+            writer = threading.Thread(target=_feed, daemon=True)
+            writers.append(writer)
+            writer.start()
+
+        def _kill() -> None:
+            nonlocal terminated_by_gateway
+            terminated_by_gateway = True
             process.kill()
             process.wait()
+
+        def _timed_out() -> ToolFailure:
+            _kill()
             return ToolFailure(f"TIMEOUT: {key} exceeded {seconds}s")
 
-        try:
-            while expected - replies.keys():
+        def _await(reply_id: Any) -> bool:
+            """Read until ``reply_id`` arrives; False when stdout ends first."""
+            while reply_id not in replies:
                 remaining = deadline - time.monotonic()
                 try:
                     line = lines.get(timeout=max(0.0, remaining))
                 except queue.Empty:
                     raise _timed_out() from None
                 if line is None:
-                    break
+                    return False
                 line = line.strip()
                 if not line:
                     continue
@@ -343,69 +370,108 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                     continue
                 if isinstance(message, dict) and "id" in message:
                     replies[message["id"]] = message
+            return True
+
+        try:
+            _send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": MCP_PROTOCOL_VERSION, "capabilities": {},
+                "clientInfo": {"name": "furox-scientific-toolkit", "version": __version__},
+            }})
+            if not _await(1):
+                eof_awaiting = True
+                deferred = "initialize"
+            else:
+                initialized = replies.get(1)
+                if not isinstance(initialized, dict) or "result" not in initialized:
+                    # Nothing is sent after an unvalidated handshake.
+                    deferred = "initialize"
+                else:
+                    _send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                    for index, (tool, arguments) in enumerate(calls, start=2):
+                        _send({"jsonrpc": "2.0", "id": index, "method": "tools/call",
+                               "params": {"name": tool, "arguments": arguments}})
+                        attempted = index - 1
+                        if not _await(index):
+                            eof_awaiting = True
+                            deferred = tool
+                            break
+                        reply = replies.get(index)
+                        error = reply.get("error")
+                        if error is not None:
+                            message = error.get("message") if isinstance(error, dict) else error
+                            raise ToolFailure(
+                                f"UPSTREAM_ERROR: {key} {tool}: {str(message)[:2000]}")
+                        result = reply.get("result")
+                        if not isinstance(result, dict):
+                            raise ToolFailure(
+                                f"PROTOCOL_ERROR: {key} returned no result for {tool!r}")
+                        text = "\n".join(
+                            item.get("text", "") for item in result.get("content", [])
+                            if isinstance(item, dict) and item.get("type") == "text")
+                        entry: dict[str, Any] = {"tool": tool, "status": "COMMAND_SUCCEEDED"}
+                        if result.get("isError"):
+                            failed = True
+                            entry["status"] = "COMMAND_FAILED"
+                        elif text.startswith("{"):
+                            try:
+                                entry["json"] = json.loads(text)
+                            except json.JSONDecodeError:
+                                # Not JSON; keep the raw text without a parsed view.
+                                pass
+                        entry["text"] = text[:MAX_OUTPUT]
+                        if len(text) > MAX_OUTPUT:
+                            entry["truncated"] = True
+                        output.append(entry)
+                        if failed:
+                            # The remaining calls depend on a failed step.
+                            break
         finally:
-            # The payload writer owns stdin until it finishes: closing the
+            # The payload writers own stdin until they finish: closing the
             # stream under a blocked write would hang on the same lock.
-            feeder.join(timeout=max(0.0, deadline - time.monotonic()))
-            if not feeder.is_alive():
+            for writer in writers:
+                writer.join(timeout=max(0.0, deadline - time.monotonic()))
+            if not any(writer.is_alive() for writer in writers):
                 with contextlib.suppress(OSError):
                     process.stdin.close()
             try:
                 process.wait(timeout=max(1.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                # All expected replies are collected or the failure is already
+                # All awaited replies are collected or the failure is already
                 # raised; a server that ignores EOF must not hold the gateway.
-                process.kill()
-                process.wait()
-            feeder.join(timeout=1.0)
-        if refusals and expected - replies.keys():
-            process.kill()
-            process.wait()
+                _kill()
+            for writer in writers:
+                writer.join(timeout=1.0)
+        if refusals and eof_awaiting and not replies:
+            # A refused write before the server ever spoke means the session
+            # could not be driven at all. After a reply it is only a symptom of
+            # a server that exited mid-session, so the unanswered request is
+            # what gets reported.
+            _kill()
             raise ToolFailure(
                 f"EXECUTION_ERROR: {type(refusals[0]).__name__}: {refusals[0]}")
         errlog.seek(0)
         stderr = errlog.read().strip()
-    initialized = replies.get(1)
-    if not isinstance(initialized, dict) or "result" not in initialized:
+    if deferred == "initialize":
         raise ToolFailure(
             f"PROTOCOL_ERROR: {key} did not complete an MCP initialize "
             f"(exit {process.returncode})")
-    output: list[dict] = []
-    failed = False
-    for index, (tool, _arguments) in enumerate(calls, start=2):
-        reply = replies.get(index)
-        if not isinstance(reply, dict):
-            raise ToolFailure(f"PROTOCOL_ERROR: {key} did not answer tools/call {tool!r}")
-        error = reply.get("error")
-        if error is not None:
-            message = error.get("message") if isinstance(error, dict) else error
-            raise ToolFailure(f"UPSTREAM_ERROR: {key} {tool}: {str(message)[:2000]}")
-        result = reply.get("result")
-        if not isinstance(result, dict):
-            raise ToolFailure(f"PROTOCOL_ERROR: {key} returned no result for {tool!r}")
-        text = "\n".join(
-            item.get("text", "") for item in result.get("content", [])
-            if isinstance(item, dict) and item.get("type") == "text")
-        entry: dict[str, Any] = {"tool": tool, "status": "COMMAND_SUCCEEDED"}
-        if result.get("isError"):
-            failed = True
-            entry["status"] = "COMMAND_FAILED"
-        elif text.startswith("{"):
-            try:
-                entry["json"] = json.loads(text)
-            except json.JSONDecodeError:
-                # Not JSON; keep the raw text without a parsed view.
-                pass
-        entry["text"] = text[:MAX_OUTPUT]
-        if len(text) > MAX_OUTPUT:
-            entry["truncated"] = True
-        output.append(entry)
+    if deferred is not None:
+        raise ToolFailure(f"PROTOCOL_ERROR: {key} did not answer tools/call {deferred!r}")
     response: dict[str, Any] = {
         "program": key,
         "exit_code": process.returncode,
         "status": "COMMAND_FAILED" if failed else "COMMAND_SUCCEEDED",
         "calls": output,
     }
+    if attempted < len(calls):
+        response["calls_not_attempted"] = [tool for tool, _arguments in calls[attempted:]]
+    if terminated_by_gateway:
+        # The gateway ended the process; that is not an upstream failure.
+        response["terminated_by_gateway"] = True
+    elif process.returncode != 0:
+        response["status"] = "COMMAND_FAILED"
+        response["process_failure"] = (
+            "NONZERO_EXIT" if process.returncode > 0 else "SIGNALED")
     if stderr:
         response["stderr"] = stderr[:4000]
     return response
