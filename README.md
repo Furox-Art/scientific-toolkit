@@ -35,10 +35,11 @@ name and console script.
 **Status:** local stdio and authenticated stateless Streamable HTTP transports
 are implemented. The public Render deployment
 [`https://scientific-toolkit.onrender.com/health`](https://scientific-toolkit.onrender.com/health)
-publishes only `status` and `transport`, not a version or tool inventory, so it
-cannot attest which release is deployed. CI checks that endpoint and the
-anonymous-401 refusal of MCP calls on every run; those checks prove deployment
-plumbing, **not** scientific correctness or external Claude/ChatGPT client login.
+publishes only `status`, `service` and `transport`, not a version or tool
+inventory, so it cannot attest which release is deployed. CI checks that
+endpoint and the anonymous-401 refusal of MCP calls on every run; those checks
+prove deployment plumbing, **not** scientific correctness or external
+Claude/ChatGPT client login.
 The 0.5.0 source is awaiting deployment verification on that service. OAuth
 issuer/JWKS remains **not configured**.
 
@@ -351,7 +352,7 @@ be advertised as active without a real IdP and app-specific authentication test.
 
 ## Python package and PyPI publishing
 
-The gateway's Python distribution is named [`scientific-toolkit-mcp`](https://pypi.org/project/scientific-toolkit-mcp/)
+The gateway's Python distribution is named [`scientific-toolkit`](https://pypi.org/project/scientific-toolkit/)
 at source version `0.5.0`,
 with import name `scientific_toolkit_mcp`.
 

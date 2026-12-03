@@ -1,28 +1,29 @@
 # PyPI publishing: Furox Scientific Toolkit
 
-This repository builds the Python distribution **`scientific-toolkit-mcp`**. The
-importable module is `scientific_toolkit_mcp`, and the installed executable is
-`scientific-toolkit-mcp`.
+This repository builds the Python distribution **`scientific-toolkit`**. The
+importable module is `scientific_toolkit_mcp`, and the installed executables are
+`scientific-toolkit` and the legacy alias `scientific-toolkit-mcp`.
 
 > A GitHub workflow existing is **not** evidence of a published PyPI package.
 > Verify the public PyPI project after a successful release before advertising installation.
 
 ## Trusted Publisher
 
-The `scientific-toolkit-mcp` project was created on PyPI on 2026-10-20, and
-releases up to `0.4.1` are published. Its GitHub Actions Trusted Publisher is
-registered with these exact values:
+The current distribution `scientific-toolkit` is published up to `0.5.0`; the
+earlier `scientific-toolkit-mcp` project remains on PyPI for existing installs.
+The `scientific-toolkit` project's GitHub Actions Trusted Publisher is registered
+with these exact values:
 
 | PyPI field | Value |
 | --- | --- |
-| PyPI project name | `scientific-toolkit-mcp` |
+| PyPI project name | `scientific-toolkit` |
 | GitHub owner | `Furox-Art` |
 | Repository | `scientific-toolkit` |
 | Workflow filename | `release-pypi.yml` |
 | GitHub environment | `pypi` |
 
 Manage the publisher at
-https://pypi.org/manage/project/scientific-toolkit-mcp/settings/publishing/.
+https://pypi.org/manage/project/scientific-toolkit/settings/publishing/.
 Any mismatch between these values and the workflow's OIDC claims makes PyPI
 reject the exchange with `invalid-publisher`.
 
@@ -34,13 +35,18 @@ and `pypa/gh-action-pypi-publish`; **do not create a long-lived PyPI API token**
 Protect the `pypi` GitHub environment with reviewers and restricted deployment
 branches/tags if the repository's plan supports it.
 
+Stable (non-prerelease) GitHub Releases also publish the npm wrapper package
+`scientific-toolkit` to npm: `.github/workflows/npm-publish.yml` runs on the same
+release event and uses npm Trusted Publishing (OIDC) with the `npm` GitHub
+environment. Prerelease GitHub releases stay GitHub-only and never reach npm.
+
 ## Publish a release
 
 1. Update `pyproject.toml`'s `project.version` and
    `scientific_toolkit_mcp/__init__.py`'s `__version__` together.
 2. Verify the full test suite and the distribution build in CI.
 3. On GitHub, create and **publish a release** with tag `v<version>` (for example,
-   `v0.4.1` for version `0.4.1`), targeting the reviewed commit on `main`.
+   `v0.5.0` for version `0.5.0`), targeting the reviewed commit on `main`.
 4. The release workflow checks that the tag, distribution name, and package version
    match (the tag `v<version>` against `project.version` and
    `__version__`). It also refuses commits that are not on `main` and skips
@@ -51,7 +57,7 @@ branches/tags if the repository's plan supports it.
    distributions, re-checks them with `twine check`, and requests a short-lived PyPI
    publishing token through OIDC.
 6. Check the workflow's final status and the actual public release on
-   https://pypi.org/project/scientific-toolkit-mcp/.
+   https://pypi.org/project/scientific-toolkit/.
 
 ### Idempotent publishing and automatic verification
 
@@ -87,8 +93,8 @@ previously published version's distributions. Do not recycle version numbers.
 After the public PyPI page lists the new version, verify on a fresh environment:
 
 ```bash
-python -m pip install scientific-toolkit-mcp
-python -c "import importlib.metadata as m; import scientific_toolkit_mcp; print(m.version('scientific-toolkit-mcp'))"
+python -m pip install scientific-toolkit
+python -c "import importlib.metadata as m; import scientific_toolkit_mcp; print(m.version('scientific-toolkit'))"
 ```
 
 This installs the **gateway**, not all ten upstream adapter packages.
