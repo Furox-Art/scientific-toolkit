@@ -56,8 +56,10 @@ include = ["scientific_toolkit_mcp*"]
 scientific_toolkit_mcp = ["py.typed"]
 
 [tool.coverage.report]
-# `coverage run --source=scientific_toolkit_mcp -m pytest` reports 943
+# `coverage run --source=scientific_toolkit_mcp -m pytest` reports 1021
 # statements, 0 missed on this tree. Recording the floor makes a plain
 # `coverage report` enforce it instead of leaving it as an observation.
-# Branch coverage is not enabled: it was never measured.
+# Branch coverage is measured by CI (`pytest --cov-branch --cov-fail-under=100`):
+# 384 branches, 0 partial, 100% on this tree. This section sets no `branch`
+# flag, so a plain `coverage run` still measures statements only.
 fail_under = 100
