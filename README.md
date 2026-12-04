@@ -239,7 +239,7 @@ python -m pytest -q -rs tests/
 ```
 
 The `test` extra is declared in `pyproject.toml` and matches the CI install
-(pytest, pytest-cov, `mcp>=2,<3` and setuptools).
+(pytest, pytest-cov, `mcp>=2.3.0,<3` and setuptools).
 
 CI exercises JSON-RPC initialization, list/call, 13-project catalog,
 input validation, fail-closed audit defaults, upstream failures, and fake-CLI
@@ -294,7 +294,7 @@ publish or transmit the production bearer secret in GitHub or screenshots.
 
 The currently published Render service originally installed only the MCP gateway
 with `pip install -e .`. This repository now includes a separate installation
-script that installs eight upstream distributions into the system environment and
+script that installs nine upstream distributions into the system environment and
 the bundled Axiomize variant into an isolated package directory. To apply this to the
 **existing** service, set its **Build Command** in Render to:
 
@@ -311,14 +311,15 @@ python -m scientific_toolkit_mcp.http_server
 Do **not** replace or reveal the existing `SCITOOL_MCP_BEARER_TOKEN`.
 Rebuild/redeploy the existing free service after changing the build command.
 **Reproducibility.** `scripts/render-build.sh` is not pinned the same way in both
-branches. Under GitHub Actions (`GITHUB_ACTIONS=true`) it installs the eight sibling
-projects from immutable full commit SHAs, each annotated with the release tag it
-resolves to; on Render it installs the released PyPI distributions without commit
-pins. A Render rebuild therefore reflects registry state at build time, while the CI
+branches. Under GitHub Actions (`GITHUB_ACTIONS=true`) it installs the nine
+standalone sibling projects and the bundled reasoning package from immutable
+full commit SHAs, each annotated with the release tag it resolves to; on
+Render it installs the released PyPI distributions without commit pins. A
+Render rebuild therefore reflects registry state at build time, while the CI
 full-stack workflow is reproducible against the recorded commits.
 
 The [full-stack installation workflow](https://github.com/Furox-Art/scientific-toolkit/actions/workflows/full-stack-install.yml)
-checks eight real adapter invocations plus a fail-closed plan-auditor smoke check in one CI
+checks nine real adapter invocations plus a fail-closed plan-auditor smoke check in one CI
 environment. That does not prove all
 dependencies fit the Render Free 512 MB runtime limit or that production has
 installed them: inspect Render build logs and run authenticated calls separately.
