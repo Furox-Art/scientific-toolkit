@@ -1,7 +1,7 @@
 # Contributing
 
 Thanks for helping improve `scientific-toolkit-mcp`. This repository is
-the MCP gateway that exposes nine independently released Furox-Art scientific
+the MCP gateway that exposes ten independently released Furox-Art scientific
 packages. The upstream packages keep their own source trees, versions, and
 licenses; changes to their algorithms or scientific behavior belong in those
 repositories.
@@ -19,21 +19,22 @@ The gateway requires Python 3.11 or newer. From a source checkout:
 git clone https://github.com/Furox-Art/scientific-toolkit.git
 cd scientific-toolkit
 python -m pip install -e '.[oauth]'
-python -m pip install "pytest>=8" "pytest-cov>=5" "mcp>=2,<3"
+python -m pip install "pytest>=9.1.1" "pytest-cov>=7.1.0" "mcp>=2.3.0,<3"
 ```
 
 `.[oauth]` installs the optional OAuth verification dependency used by the
 tests; the gateway's mandatory runtime dependencies remain empty. The three
-test packages are the prerequisites CI installs in `tests.yml`.
+test packages match the floors of the `test` extra, which is what `tests.yml`
+installs.
 
-To run the full end-to-end suite, the nine upstream tools (CLIs and MCP stdio
+To run the full end-to-end suite, the ten upstream tools (CLIs and MCP stdio
 servers) must also be installed. On Linux or macOS, CI uses:
 
 ```sh
 bash scripts/render-build.sh
 ```
 
-That script installs the gateway with the `oauth` extra, the eight standalone
+That script installs the gateway with the `oauth` extra, the nine standalone
 upstream projects (from GitHub source in CI, from PyPI for Render builds), and
 the bundled Axiomize variant in an isolated directory. It is a Bash script, and the CI runner is Ubuntu.
 
@@ -61,10 +62,15 @@ before opening a pull request.
 
 ## Linting and type checking
 
-No linter or type checker is configured in `pyproject.toml` or the workflows,
-so there is no project lint or type-check command to run. Do not add a new
-linting or type-checking stack as part of an unrelated change; propose it
-separately with the CI change it needs.
+Neither gate is configured in `pyproject.toml`; both run from CI workflows.
+`.github/workflows/pre-commit.yml` runs the check-only hooks in
+`.pre-commit-config.yaml` (`pre-commit run --all-files`), including a pinned
+`ruff check` restricted to its correctness tier. `.github/workflows/typecheck.yml`
+runs the strict mypy ratchet (`.github/scripts/mypy_ratchet.py`) against
+`.github/mypy-baseline.json`. Run those same commands locally with
+`pre-commit run --all-files` and `python .github/scripts/mypy_ratchet.py`.
+Do not add a new linting or type-checking stack as part of an unrelated change;
+propose it separately with the CI change it needs.
 
 ## What a good change preserves
 
