@@ -37,6 +37,7 @@ actual program.
 | eq-layer | `eq-layer` | `SCITOOL_EQ_BIN` |
 | literature-evidence-mcp | `literature-evidence-mcp` | `SCITOOL_LIT_EVIDENCE_BIN` |
 | nomosguard | `python -m nomosguard.mcp_stdio` | `SCITOOL_NOMOSGUARD_BIN` |
+| scientific-reasoning-auditor | `sra` | `SCITOOL_SRA_BIN` |
 
 A missing tool is reported as a **KNOWN GAP** and the related assertions fail
 with an explicit message naming the gap. A missing tool is never silently
@@ -87,9 +88,9 @@ CLI. Nothing is mocked.
 - `test_doctor_reports_ten_commands`, `test_catalog_lists_repositories_and_their_adapter_availability`,
   `test_gateway_exposes_fifteen_local_tools` — the gateway advertises 13
   projects and fifteen local tools.
-- `test_each_of_nine_repositories_has_installed_executable` — every upstream
+- `test_each_adapter_repository_has_installed_executable` — every upstream
   executable or module server resolves through the same lookup the gateway uses.
-- `test_each_of_nine_repositories_has_installed_distribution` — every upstream
+- `test_each_adapter_repository_has_installed_distribution` — every upstream
   distribution is importable by the interpreter that actually runs it. A
   distribution installed only in an isolated environment still counts.
 - `test_axiomize_intake_runs_real_cli`, `test_cds_stats_runs_real_cli`,
@@ -156,7 +157,7 @@ Run against a real `ThreadingHTTPServer` instance.
 
 - `/health` is public; anonymous and wrong-token posts are `401` with a
   `WWW-Authenticate: Bearer` challenge.
-- The authenticated remote inventory exposes **13** tools and hides
+- The authenticated remote inventory exposes **14** tools and hides
   `plan_auditor_audit`; `plan_auditor_inspect` remains available.
 - `plan_auditor_audit` is denied remotely **even when** locally enabled — the
   HTTP safeguard is not overridden by `SCITOOL_ALLOW_AUDIT_EXECUTION=1`.
