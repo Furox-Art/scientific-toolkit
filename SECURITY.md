@@ -3,7 +3,7 @@
 `scientific-toolkit-mcp` is an MCP gateway. It exposes a local stdio
 transport and an authenticated HTTP transport, and it invokes separately
 installed upstream scientific CLIs. This policy covers the gateway code and
-packaging in this repository, not the nine upstream projects.
+packaging in this repository, not the ten upstream projects.
 
 ## Supported versions
 
@@ -88,7 +88,7 @@ coordinate disclosure and credit with the reporter.
 
 - Scientific correctness, statistical validity, or model quality of upstream
   results. Report defects in an upstream package to that package's repository.
-- Vulnerabilities in the nine upstream distributions themselves, unless the
+- Vulnerabilities in the ten upstream distributions themselves, unless the
   gateway makes the impact worse.
 - The documented execution model of `plan_auditor_audit` when it is explicitly
   enabled for a trusted workspace. It runs project-authored checks and is not a
