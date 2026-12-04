@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment: empty `PATH` and working directory, every `SCITOOL_*` override
   removed and re-pointed at a nonexistent sentinel program, `PYTHONPATH`
   cleared, and package metadata stubbed to "nothing registered". The test
-  pins that scenario (nine unverified KNOWN GAPs, nine in-process fail-closed
+  pins that scenario (ten unverified KNOWN GAPs, nine in-process fail-closed
   refusals), reaches no upstream subprocess or network call, and passes
   identically on a bare host, a developer machine full of upstream CLIs, and
   CI. Real-machine capture stays with `scripts/availability_report.py` and
