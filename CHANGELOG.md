@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-05
+
+### Changed
+
+- Maintenance release: version metadata only. No behaviour, API or dependency
+  change; the Python distribution and the npm wrapper stay in lockstep.
+
 ## [0.5.0] - 2026-11-23
 
 - Add an offline Markdown manuscript-audit adapter and list the new development repositories in the catalog.

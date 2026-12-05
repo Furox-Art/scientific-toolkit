@@ -9,7 +9,7 @@ importable module is `scientific_toolkit_mcp`, and the installed executables are
 
 ## Trusted Publisher
 
-The current distribution `scientific-toolkit` is published up to `0.5.0`; the
+The current distribution `scientific-toolkit` is published up to `0.5.1`; the
 earlier `scientific-toolkit-mcp` project remains on PyPI for existing installs.
 The `scientific-toolkit` project's GitHub Actions Trusted Publisher is registered
 with these exact values:
@@ -46,7 +46,7 @@ environment. Prerelease GitHub releases stay GitHub-only and never reach npm.
    `scientific_toolkit_mcp/__init__.py`'s `__version__` together.
 2. Verify the full test suite and the distribution build in CI.
 3. On GitHub, create and **publish a release** with tag `v<version>` (for example,
-   `v0.5.0` for version `0.5.0`), targeting the reviewed commit on `main`.
+   `v0.5.1` for version `0.5.1`), targeting the reviewed commit on `main`.
 4. The release workflow checks that the tag, distribution name, and package version
    match (the tag `v<version>` against `project.version` and
    `__version__`). It also refuses commits that are not on `main` and skips

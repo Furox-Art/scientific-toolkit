@@ -1,6 +1,6 @@
 {
   "name": "scientific-toolkit",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "CLI wrapper for the Furox Scientific Toolkit MCP server",
   "license": "MIT",
   "bin": {

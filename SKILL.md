@@ -3,7 +3,7 @@ name: scientific-toolkit
 description: "Use when a task needs one MCP entry point to ten Furox scientific tools (axiomize, cds, cds2, plan-auditor, quantum-reasoning, axiomize-reason, eq-layer, literature-evidence-mcp, evidence-ledger-policy-gate, sra), locally over stdio or remotely over authenticated Streamable HTTP. It is an integration gateway, not a new scientific engine. Installed from PyPI as `scientific-toolkit`."
 argument-hint: "<scientific workflow, repository, or upstream tool to invoke>"
 metadata:
-  version: "0.5.0"
+  version: "0.5.1"
 ---
 
 # Furox Scientific Toolkit — MCP Gateway
@@ -21,7 +21,7 @@ histories; this repository is an integration hub, not a merged source tree.
 | Import | `scientific_toolkit_mcp` |
 | CLI | `scientific-toolkit` |
 | Legacy CLI | `scientific-toolkit-mcp` |
-| Source version | 0.5.0 |
+| Source version | 0.5.1 |
 
 `pip install scientific-toolkit` installs the `scientific-toolkit`
 command. The former

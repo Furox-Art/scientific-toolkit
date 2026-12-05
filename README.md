@@ -22,7 +22,7 @@ spellings. They all refer to this one gateway.
 | Python import | `scientific_toolkit_mcp` |
 | Console script | `scientific-toolkit` |
 | Legacy console script | `scientific-toolkit-mcp` |
-| Source version | 0.5.0 |
+| Source version | 0.5.1 |
 
 The distribution is published as `scientific-toolkit`. The legacy
 `scientific-toolkit-mcp` project remains available for existing installs;
@@ -40,7 +40,7 @@ inventory, so it cannot attest which release is deployed. CI checks that
 endpoint and the anonymous-401 refusal of MCP calls on every run; those checks
 prove deployment plumbing, **not** scientific correctness or external
 Claude/ChatGPT client login.
-The 0.5.0 source is awaiting deployment verification on that service. OAuth
+The 0.5.1 source is awaiting deployment verification on that service. OAuth
 issuer/JWKS remains **not configured**.
 
 ## Public projects and MCP adapters
@@ -262,7 +262,7 @@ Capturing *real-machine* availability remains the job of
 `scripts/availability_report.py` and of `tests/e2e`, which deliberately drive
 the installed tools. The committed `tests/e2e/results/availability.json` is a
 pre-0.5.0 snapshot captured on 2026-10-20, so it records gateway version 0.4.0
-and 14 tools rather than the 0.5.0 inventory.
+and 14 tools rather than the 0.5.1 inventory.
 
 ## Independent integration evidence
 
@@ -286,7 +286,7 @@ Three CI suites provide progressively stronger, but limited, verification:
 in one environment. The live Render `/health` route proves only that the service
 answers with `status: ok` and `transport: streamable-http`, and that an anonymous
 MCP call receives HTTP 401; neither check reveals the deployed version or the
-installed tool set. The 0.5.0 probe expects ten upstream adapters and fourteen remote tools.
+installed tool set. The 0.5.1 probe expects ten upstream adapters and fourteen remote tools.
 No external ChatGPT/Claude OAuth sign-in was tested. The optional OAuth
 resource verifier is implemented, but a trusted authorization server
 must still be connected before OAuth-based clients can log in. Never
@@ -356,7 +356,7 @@ be advertised as active without a real IdP and app-specific authentication test.
 ## Python package and PyPI publishing
 
 The gateway's Python distribution is named [`scientific-toolkit`](https://pypi.org/project/scientific-toolkit/)
-at source version `0.5.0`,
+at source version `0.5.1`,
 with import name `scientific_toolkit_mcp`.
 
 ```sh
