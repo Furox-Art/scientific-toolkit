@@ -68,8 +68,9 @@ retry is allowed:
   Re-publishing a release whose distributions are already on PyPI is a no-op, so a
   re-run of a release event never fails just because the files are already published.
 - The publish step is attempted twice (`publish`, then `publish-retry`). A rejected
-  OIDC token exchange is usually transient on GitHub's or PyPI's side, and the
-  second attempt runs on a fresh runner with a freshly pulled action image.
+  OIDC token exchange is usually transient on GitHub's or PyPI's side. The retry runs
+  on the same runner, so the workflow first deletes the `.publish.attestation` files
+  the failed attempt left in `dist/`; the action refuses to regenerate them otherwise.
 - Both attempts are `continue-on-error`, and the job's real verdict comes from a
   final step that queries `https://pypi.org/pypi/<project>/<version>/json` and asserts
   that the expected sdist **and** wheel are present. The run therefore succeeds when

@@ -225,10 +225,16 @@ jobs:
         with:
           skip-existing: true
 
+      - name: Clear attestations left by the failed attempt
+        # The action refuses to regenerate an attestation for a distribution that
+        # already has one in dist/, so the retry below cannot run until they are gone.
+        if: steps.publish.outcome == 'failure'
+        run: rm -f dist/*.publish.attestation
+
       - name: Retry publish after a transient failure
         # Retry the publish itself, not just the upload: the observed failure mode
-        # (a rejected OIDC token exchange) is transient on PyPI's or GitHub's side,
-        # and the second attempt runs on a fresh runner with a freshly pulled image.
+        # (a rejected OIDC token exchange) is transient on PyPI's or GitHub's side.
+        # The retry runs on this same runner, not on a fresh one.
         id: publish-retry
         if: steps.publish.outcome == 'failure'
         continue-on-error: true
