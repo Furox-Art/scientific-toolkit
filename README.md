@@ -260,7 +260,9 @@ and all nine fail-closed checks must still refuse in-process with their
 documented markers. No upstream subprocess or network call is reached.
 Capturing *real-machine* availability remains the job of
 `scripts/availability_report.py` and of `tests/e2e`, which deliberately drive
-the installed tools.
+the installed tools. The committed `tests/e2e/results/availability.json` is a
+pre-0.5.0 snapshot captured on 2026-10-20, so it records gateway version 0.4.0
+and 14 tools rather than the 0.5.0 inventory.
 
 ## Independent integration evidence
 

@@ -13,8 +13,8 @@ authors:
   - family-names: "Furox"
     given-names: "Art"
 license: MIT
-version: 0.4.1
-date-released: "2026-10-27"
+version: 0.5.0
+date-released: "2026-11-23"
 repository-code: "https://github.com/Furox-Art/scientific-toolkit"
 url: "https://github.com/Furox-Art/scientific-toolkit"
 keywords:
