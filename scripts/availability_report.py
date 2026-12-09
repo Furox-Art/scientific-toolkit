@@ -290,8 +290,10 @@ def _interpreter_for(executable: str | None) -> str | None:
         return None
     if not first_line.startswith("#!"):
         return None
-    interpreter = first_line[2:].strip().split()[0]
-    if interpreter in ("/usr/bin/env", "env") or not Path(interpreter).is_file():
+    parts = first_line[2:].strip().split()
+    interpreter = parts[0] if parts else None
+    if interpreter is None or interpreter in ("/usr/bin/env", "env") \
+            or not Path(interpreter).is_file():
         return sys.executable
     return interpreter
 
@@ -367,8 +369,10 @@ def probe_upstream(entry: dict) -> dict:
         program = os.environ.get(env_var, default_bin)
         executable = shutil.which(program) if program.strip() else None
         if executable is None and entry["cli_key"] == "axiomize-reason" and env_var not in os.environ:
-            for candidate in (Path.cwd() / ".reason-pkg" / "bin" / "axiomize-reason",
-                              Path.cwd() / ".reason-env" / "bin" / "axiomize-reason"):
+            # The .reason-env wrapper is the intended entrypoint (it puts
+            # the isolated .reason-pkg tree on sys.path); prefer it.
+            for candidate in (Path.cwd() / ".reason-env" / "bin" / "axiomize-reason",
+                              Path.cwd() / ".reason-pkg" / "bin" / "axiomize-reason"):
                 if candidate.is_file():
                     executable = str(candidate)
                     break
@@ -585,9 +589,12 @@ def main() -> None:
     destination = Path(args.output)
     if not destination.is_absolute():
         destination = REPO_ROOT / destination
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                           encoding="utf-8")
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                               encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"availability report could not be written: {exc}") from exc
     # relative_to() only works for paths inside the repository; an explicitly
     # requested outside path is reported as given instead of crashing.
     try:

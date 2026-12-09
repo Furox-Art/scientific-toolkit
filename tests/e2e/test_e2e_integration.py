@@ -101,8 +101,10 @@ def resolve(cli_key: str) -> str | None:
 
     found = shutil.which(os.environ.get(env_var, default_bin))
     if found is None and cli_key == "axiomize-reason" and env_var not in os.environ:
-        for candidate in (REPO_ROOT / ".reason-pkg" / "bin" / "axiomize-reason",
-                          REPO_ROOT / ".reason-env" / "bin" / "axiomize-reason"):
+        # Prefer the .reason-env wrapper (the intended entrypoint, as in
+        # the gateway); .reason-pkg/bin is only a fallback.
+        for candidate in (REPO_ROOT / ".reason-env" / "bin" / "axiomize-reason",
+                          REPO_ROOT / ".reason-pkg" / "bin" / "axiomize-reason"):
             if candidate.is_file():
                 found = str(candidate)
                 break
@@ -1109,7 +1111,7 @@ class SdkClientInteropTests(unittest.TestCase):
                 return bool(getattr(result, attribute))
         return False
 
-    def test_official_sdk_client_enumerates_thirteen_remote_tools(self):
+    def test_official_sdk_client_enumerates_fourteen_remote_tools(self):
         listing, _, _ = self._session()
         names = {tool.name for tool in listing.tools}
         self.assertEqual(len(names), 14)

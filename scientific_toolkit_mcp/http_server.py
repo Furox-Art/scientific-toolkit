@@ -163,12 +163,24 @@ class Handler(BaseHTTPRequestHandler):
             len(origins) == 1 and origins[0] in self._allowed_origins()
         )
 
+    def setup(self) -> None:
+        super().setup()
+        # Bound the request-line/header read too, not only the body stage:
+        # a client dripping partial headers must not hold the thread open.
+        self.connection.settimeout(BODY_READ_TIMEOUT_SECONDS)
+
     def _drain_request_body(self) -> None:
         """Consume a bounded declared body before an early reply."""
         lengths = self.headers.get_all('Content-Length', [])
         if len(lengths) != 1 or re.fullmatch(r'[0-9]+', lengths[0].strip()) is None:
             return
-        length = int(lengths[0])
+        # Cap decimal digits before int(), exactly like the authenticated
+        # framing path below: Python refuses excessively long integer
+        # literals, and this pre-auth path must not die on one.
+        raw_length = lengths[0].strip()
+        if len(raw_length) > len(str(MAX_REQUEST)):
+            return
+        length = int(raw_length)
         if 0 < length <= MAX_REQUEST:
             # A rejected or unauthenticated client must not hold a worker
             # thread forever by declaring a body and never sending it; the

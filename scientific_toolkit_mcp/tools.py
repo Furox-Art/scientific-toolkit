@@ -31,6 +31,13 @@ from .strict_json import loads as load_strict_json
 MAX_INPUT_BYTES = 65536
 MAX_OUTPUT = 32768
 MAX_MANUSCRIPT_CHARS = 12000
+# Upstream capture bounds: timeouts bound wall time, these bound bytes.
+# Output is spooled to temporary files (never held whole in memory) and
+# only a bounded prefix/tail is read back; capture beyond the cap marks
+# the result truncated instead of exhausting gateway memory.
+MAX_CAPTURE_BYTES = 1048576
+_MAX_STDERR_BYTES = 65536
+_MAX_UPSTREAM_LINE = 4194304
 
 # Every upstream subprocess runs with an explicit, bounded execution timeout.
 # The bound is absolute: a heavier upstream can never stall a request without a
@@ -203,18 +210,33 @@ def _call(key: str, argv: list[str], *, seconds: int = DEFAULT_CALL_TIMEOUT) -> 
             "INVALID_ARGUMENT: timeout must be an integer between "
             f"{MIN_CALL_TIMEOUT} and {MAX_CALL_TIMEOUT} seconds")
     program = _bin(key)
-    try:
-        completed = subprocess.run(
-            [program, *argv], capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=seconds, check=False,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ToolFailure(f"TIMEOUT: {key} exceeded {seconds}s") from exc
-    except OSError as exc:
-        raise ToolFailure(f"EXECUTION_ERROR: {type(exc).__name__}: {exc}") from exc
-    stdout = completed.stdout.strip()
-    stderr = completed.stderr.strip()
+    # Spool both streams to temporary files: capture_output would buffer
+    # the entire upstream output in gateway memory before truncation.
+    with tempfile.TemporaryFile(mode="w+b") as outlog, \
+            tempfile.TemporaryFile(mode="w+b") as errlog:
+        try:
+            completed = subprocess.run(
+                [program, *argv], stdout=outlog, stderr=errlog,
+                timeout=seconds, check=False,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ToolFailure(f"TIMEOUT: {key} exceeded {seconds}s") from exc
+        except OSError as exc:
+            raise ToolFailure(f"EXECUTION_ERROR: {type(exc).__name__}: {exc}") from exc
+        outlog.seek(0, os.SEEK_END)
+        out_size = outlog.tell()
+        outlog.seek(0)
+        stdout = outlog.read(min(out_size, MAX_CAPTURE_BYTES)).decode(
+            "utf-8", "replace").strip()
+        errlog.seek(0, os.SEEK_END)
+        err_size = errlog.tell()
+        if err_size > _MAX_STDERR_BYTES:
+            errlog.seek(err_size - _MAX_STDERR_BYTES)
+        else:
+            errlog.seek(0)
+        stderr = errlog.read(min(err_size, _MAX_STDERR_BYTES)).decode(
+            "utf-8", "replace").strip()
     # Distinguish success/UNKNOWN/failure from tools' own exit codes. Never
     # relabel exit=0 as audit PASS for commands that only inspect or validate.
     result: dict[str, Any] = {
@@ -225,13 +247,14 @@ def _call(key: str, argv: list[str], *, seconds: int = DEFAULT_CALL_TIMEOUT) -> 
     }
     if stderr:
         result["stderr"] = stderr[:4000]
-    if len(stdout) > MAX_OUTPUT:
+    if len(stdout) > MAX_OUTPUT or out_size > MAX_CAPTURE_BYTES:
         result["truncated"] = True
-    if stdout.startswith("{"):
+    if stdout.startswith("{") and out_size <= MAX_CAPTURE_BYTES:
         try:
-            result["json"] = json.loads(stdout)
-        except json.JSONDecodeError:
-            # Not JSON; keep the raw stdout without a parsed view.
+            result["json"] = load_strict_json(stdout)
+        except ValueError:
+            # Not strict JSON (duplicate keys, non-finite numbers, ...);
+            # keep the raw stdout without a parsed view.
             pass
     return result
 
@@ -247,7 +270,9 @@ def _module_argv(key: str) -> list[str]:
     if env not in os.environ:
         try:
             available = importlib.util.find_spec(import_name) is not None
-        except (ImportError, ValueError):
+        except (ImportError, ValueError, RuntimeError, SyntaxError, AttributeError):
+            # find_spec imports the parent package: a broken upstream
+            # package must read as NOT_INSTALLED, not crash the gateway.
             available = False
         if not available:
             raise ToolFailure(
@@ -299,14 +324,41 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
             )
         except OSError as exc:
             raise ToolFailure(f"EXECUTION_ERROR: {type(exc).__name__}: {exc}") from exc
-        lines: queue.Queue[str | None] = queue.Queue()
+        lines: queue.Queue[str | None] = queue.Queue(maxsize=128)
+        pump_stop = threading.Event()
+
+        def _enqueue(item: str | None) -> bool:
+            while not pump_stop.is_set():
+                try:
+                    lines.put(item, timeout=0.05)
+                    return True
+                except queue.Full:
+                    continue
+            return False
 
         def _pump() -> None:
             try:
-                for line in process.stdout:
-                    lines.put(line)
+                readline = getattr(process.stdout, "readline", None)
+                if readline is None:
+                    # Some test doubles expose a plain iterator of lines.
+                    for line in process.stdout:
+                        if not _enqueue(line):
+                            return
+                else:
+                    while True:
+                        line = readline(_MAX_UPSTREAM_LINE + 1)
+                        if not line:
+                            break
+                        if len(line) > _MAX_UPSTREAM_LINE and not line.endswith("\n"):
+                            # Oversized frame: drain the rest of it without
+                            # buffering an unbounded single line in memory.
+                            while line and not line.endswith("\n"):
+                                line = readline(_MAX_UPSTREAM_LINE + 1)
+                            continue
+                        if not _enqueue(line):
+                            return
             finally:
-                lines.put(None)
+                _enqueue(None)
 
         threading.Thread(target=_pump, daemon=True).start()
         replies: dict[Any, dict] = {}
@@ -365,11 +417,17 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                 if not line:
                     continue
                 try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
+                    message = load_strict_json(line)
+                except ValueError:
                     continue
-                if isinstance(message, dict) and "id" in message:
-                    replies[message["id"]] = message
+                # Accept only the exact outstanding integer id: unhashable
+                # ids must never crash the pump, bool/float ids must not
+                # alias int 1/2 through Python equality, and a preplayed
+                # future reply must not satisfy a later await.
+                if (isinstance(message, dict)
+                        and type(message.get("id")) is int
+                        and message["id"] == reply_id):
+                    replies[reply_id] = message
             return True
 
         try:
@@ -414,9 +472,10 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
                             entry["status"] = "COMMAND_FAILED"
                         elif text.startswith("{"):
                             try:
-                                entry["json"] = json.loads(text)
-                            except json.JSONDecodeError:
-                                # Not JSON; keep the raw text without a parsed view.
+                                entry["json"] = load_strict_json(text)
+                            except ValueError:
+                                # Not strict JSON; keep the raw text without
+                                # a parsed view (evidence is preserved).
                                 pass
                         entry["text"] = text[:MAX_OUTPUT]
                         if len(text) > MAX_OUTPUT:
@@ -430,6 +489,7 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
             # stream under a blocked write would hang on the same lock.
             for writer in writers:
                 writer.join(timeout=max(0.0, deadline - time.monotonic()))
+            pump_stop.set()
             if not any(writer.is_alive() for writer in writers):
                 with contextlib.suppress(OSError):
                     process.stdin.close()
@@ -449,7 +509,8 @@ def _mcp(key: str, argv: list[str], calls: list[tuple[str, dict]],
             _kill()
             raise ToolFailure(
                 f"EXECUTION_ERROR: {type(refusals[0]).__name__}: {refusals[0]}")
-        errlog.seek(0)
+        err_size = os.fstat(errlog.fileno()).st_size
+        errlog.seek(max(0, err_size - _MAX_STDERR_BYTES))
         stderr = errlog.read().strip()
     if deferred == "initialize":
         raise ToolFailure(
@@ -495,7 +556,11 @@ def _model(args: dict) -> dict:
     request = args.get("request")
     if not isinstance(request, dict):
         raise ToolFailure("INVALID_ARGUMENT: request must be a JSON object")
-    encoded = json.dumps(request, ensure_ascii=False, allow_nan=False)
+    try:
+        encoded = json.dumps(request, ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ToolFailure(
+            f"INVALID_ARGUMENT: request is not JSON-serializable: {exc}") from exc
     if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
         raise ToolFailure("INVALID_ARGUMENT: request is too large")
     # Create a temporary file for the already-structured Model IR request.
@@ -573,7 +638,7 @@ def _doctor(_args: dict) -> dict:
         where = shutil.which(exe) if exe.strip() and "\x00" not in exe else None
         try:
             module_available = importlib.util.find_spec(import_name) is not None
-        except (ImportError, ValueError):
+        except (ImportError, ValueError, RuntimeError, SyntaxError, AttributeError):
             module_available = False
         commands[key] = {
             "installed": bool(where) and (env in os.environ or module_available),
@@ -695,7 +760,11 @@ def _nomos_decide(args: dict) -> dict:
             "payload": item["payload"],
             "evidence": _str(item["evidence"], f"claims[{i}].evidence", 4000),
         })
-    encoded = json.dumps(normalized, ensure_ascii=False, allow_nan=False)
+    try:
+        encoded = json.dumps(normalized, ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ToolFailure(
+            f"INVALID_ARGUMENT: claims are not JSON-serializable: {exc}") from exc
     if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
         raise ToolFailure("INVALID_ARGUMENT: claims are too large")
     calls = [("assert_claim", claim) for claim in normalized]

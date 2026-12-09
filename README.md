@@ -69,7 +69,10 @@ upstreams are driven over stdio by the gateway; `literature_evidence_search` nee
 network access. Quote verification, evidence-ledger-policy-gate decisions, and manuscript audits run locally.
 For manuscript audits, send inline Markdown in the `content` field (up to 12,000 characters).
 The audit returns advisory findings with evidence references. The three independent
-developer CLIs are listed in the catalog and installed separately.
+developer CLIs are listed in the catalog and installed separately. In
+`toolkit_catalog` output the two MCP-native rows are named by their
+distribution/module identity (`nomosguard`, `repocraft`); the links above point
+at their repositories.
 
 ## Local installation
 
@@ -115,9 +118,11 @@ In a running MCP client, call `toolkit_catalog` to see all 13 projects, and
 `toolkit_doctor` to check which upstream executables and module servers are installed. Missing packages
 produce explicit `NOT_INSTALLED` errors rather than fabricated data.
 
-The npm package provides a command for the matching Python install. Install the
-Python package in an active environment, then install the Node command with
-`npm install -g scientific-toolkit`. Set `SCITOOL_PYTHON` to select a Python executable.
+The npm package provides a command for the matching Python install. It requires
+Node.js >=18, and the installed Python distribution version must exactly equal the
+npm package version. Install the Python package in an active environment, then
+install the Node command with `npm install -g scientific-toolkit`. Set
+`SCITOOL_PYTHON` to select a Python executable.
 
 ## Remote MCP: provider-neutral Streamable HTTP
 
@@ -189,6 +194,10 @@ paths only**, not commands with arguments:
 | `SCITOOL_SRA_BIN` | `sra` |
 | `SCITOOL_NOMOSGUARD_BIN` | the running Python interpreter (`python -m nomosguard.mcp_stdio`) |
 
+`SCITOOL_STARTUP_PROBE=1` additionally runs the production probe against the
+HTTP server shortly after startup. It is a disabled-by-default diagnostic and
+is not an executable override.
+
 ### Upstream distribution pins
 
 The bundled Axiomize variant installs its own top-level `axiomize` module, so
@@ -234,12 +243,13 @@ It exposes read-only plan inspection only for a configured trusted workspace.
 ## Tests
 
 ```sh
-python -m pip install -e ".[test]"
+python -m pip install -e ".[test,oauth]"
 python -m pytest -q -rs tests/
 ```
 
 The `test` extra is declared in `pyproject.toml` and matches the CI install
-(pytest, pytest-cov, `mcp>=2.3.0,<3` and setuptools).
+(pytest, pytest-cov, `mcp>=2.3.0,<3` and setuptools); the `oauth` extra is also
+required because the OAuth tests import PyJWT.
 
 CI exercises JSON-RPC initialization, list/call, 13-project catalog,
 input validation, fail-closed audit defaults, upstream failures, and fake-CLI
@@ -371,7 +381,9 @@ Claude OAuth sign-in and end-to-end client integration have not been verified.
 The token-free GitHub Actions release workflow includes tests, sdist/wheel
 building, metadata validation, and an installed-wheel smoke test. See
 [PyPI publishing setup](docs/pypi-publishing.md) for the exact publisher fields
-and release procedure.
+and release procedure. After a successful PyPI publish, the separate
+`sign-release` workflow attaches a Sigstore (cosign) bundle for the release
+artifacts.
 
 Installing the gateway does not install the ten upstream adapters:
 use `toolkit_doctor` to distinguish available programs from missing ones.
@@ -390,6 +402,9 @@ Part of the Furox scientific-computing portfolio: independently versioned projec
 - [eq-layer](https://github.com/Furox-Art/eq-layer) — interaction-policy layer that decides how an agent speaks.
 - [literature-evidence-mcp](https://github.com/Furox-Art/literature-evidence-mcp) — literature MCP server with a hash-chained evidence ledger.
 - [deterministic-recipe-scaffolder](https://github.com/Furox-Art/deterministic-recipe-scaffolder) — byte-deterministic project scaffolding.
+- [polyglot-python](https://github.com/Furox-Art/polyglot-python) — deterministic translation of localized Python keywords.
+- [polyglot-code-guard](https://github.com/Furox-Art/polyglot-code-guard) — build and test evidence verification for local projects.
+- [scientific-reasoning-auditor](https://github.com/Furox-Art/scientific-reasoning-auditor) — offline Markdown manuscript reasoning audit.
 
 ## Repository and license
 
@@ -401,4 +416,8 @@ licenses. The public upstream repositories retain their own
 independent licenses, names and version histories. Public Render health and
 anonymous access controls have been checked by CI; authorized production calls
 against upstream scientific programs have not yet been confirmed.
+
+See also [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md),
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [CHANGELOG.md](CHANGELOG.md), and
+[CITATION.cff](CITATION.cff) for citation metadata.
 

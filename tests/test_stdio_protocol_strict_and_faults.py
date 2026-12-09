@@ -143,8 +143,11 @@ def test_stdio_oversize_frame_is_rejected_and_bounded(
 def test_stdio_broken_pipe_does_not_crash_or_continue_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    writes: list[str] = []
+
     class NoOutput:
         def write(self, text):
+            writes.append(text)
             raise BrokenPipeError
 
     monkeypatch.setattr(server.sys, "stdout", NoOutput())
@@ -156,6 +159,8 @@ def test_stdio_broken_pipe_does_not_crash_or_continue_reading(
         ),
     )
     server.main()
+    # One failed write stops the loop: no second response is attempted.
+    assert len(writes) == 1
 
 
 def test_stdio_survives_a_locale_codec_that_cannot_encode_tool_text(

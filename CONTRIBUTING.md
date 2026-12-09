@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve `scientific-toolkit-mcp`. This repository is
+Thanks for helping improve `scientific-toolkit`. This repository is
 the MCP gateway that exposes ten independently released Furox-Art scientific
 packages. The upstream packages keep their own source trees, versions, and
 licenses; changes to their algorithms or scientific behavior belong in those
@@ -19,13 +19,13 @@ The gateway requires Python 3.11 or newer. From a source checkout:
 git clone https://github.com/Furox-Art/scientific-toolkit.git
 cd scientific-toolkit
 python -m pip install -e '.[oauth]'
-python -m pip install "pytest>=9.1.1" "pytest-cov>=7.1.0" "mcp>=2.3.0,<3"
+python -m pip install -e '.[test]'
 ```
 
-`.[oauth]` installs the optional OAuth verification dependency used by the
-tests; the gateway's mandatory runtime dependencies remain empty. The three
-test packages match the floors of the `test` extra, which is what `tests.yml`
-installs.
+`.[oauth]` installs PyJWT, which the OAuth tests import; `.[test]` installs
+pytest, pytest-cov, mcp and setuptools. Together they are the extras `tests.yml`
+installs (the oauth extra via `scripts/render-build.sh`, then `.[test]`). The
+gateway's mandatory runtime dependencies remain empty.
 
 To run the full end-to-end suite, the ten upstream tools (CLIs and MCP stdio
 servers) must also be installed. On Linux or macOS, CI uses:
@@ -111,9 +111,10 @@ python -m twine check dist/*
 
 The release workflow builds one sdist and one wheel, validates the metadata,
 and imports the installed wheel from outside the checkout. Version numbers are
-kept in sync between `pyproject.toml` and
-`scientific_toolkit_mcp/__init__.py`; update both together when preparing a
-release.
+kept in sync across `pyproject.toml`,
+`scientific_toolkit_mcp/__init__.py`, `package.json`, `CITATION.cff`, and the
+version mentions in `README.md` and `SKILL.md`; update them together when
+preparing a release.
 
 ## Submitting a pull request
 

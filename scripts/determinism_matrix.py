@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -22,6 +23,7 @@ EXIT_USAGE = 2
 EXIT_GATE_FAILED = 3
 EXIT_WORKLOAD_ERROR = 4
 TIMEOUT_EXIT_CODE = 124
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024
 INHERIT = "inherit"
 THREAD_VARIABLES = (
     "OMP_NUM_THREADS",
@@ -440,8 +442,12 @@ def command_run(args: argparse.Namespace) -> int:
         },
     }
     output = Path(args.out)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"could not write manifest: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     print(
         f"runs={summary['run_count']} distinct_digests={summary['distinct_digests']} "
         f"manifest={output}"
@@ -524,9 +530,37 @@ def render_report(report: dict[str, Any], out: str | None) -> None:
     print(rendered, end="")
 
 
+def _timeout_seconds(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid timeout value: {value!r}") from exc
+    if not math.isfinite(parsed) or not 0 < parsed <= 600:
+        raise argparse.ArgumentTypeError(
+            "timeout must be finite and between 0 (exclusive) and 600 seconds")
+    return parsed
+
+
+def _read_manifest(path: str) -> dict[str, Any]:
+    """Read one manifest under a byte cap; the result must be an object."""
+    with Path(path).open("rb") as stream:
+        raw = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError(f"manifest exceeds the {MAX_MANIFEST_BYTES} byte limit")
+    parsed = json.loads(raw.decode("utf-8"))
+    if not isinstance(parsed, dict):
+        raise ValueError("manifest must be a JSON object")
+    return parsed
+
+
 def command_compare(args: argparse.Namespace) -> int:
-    baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-    candidate = json.loads(Path(args.candidate).read_text(encoding="utf-8"))
+    try:
+        baseline = _read_manifest(args.baseline)
+        candidate = _read_manifest(args.candidate)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"could not read manifests: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     errors = manifest_errors(baseline, "baseline") + manifest_errors(
         candidate, "candidate"
     )
@@ -548,7 +582,11 @@ def command_compare(args: argparse.Namespace) -> int:
             "mismatches": [],
             "identical": False,
         }
-        render_report(report, args.out)
+        try:
+            render_report(report, args.out)
+        except OSError as exc:
+            print(f"could not write report: {exc}", file=sys.stderr)
+            return EXIT_USAGE
         for error in errors:
             print(error, file=sys.stderr)
         return EXIT_USAGE
@@ -593,7 +631,11 @@ def command_compare(args: argparse.Namespace) -> int:
         "mismatches": mismatches,
         "identical": identical,
     }
-    render_report(report, args.out)
+    try:
+        render_report(report, args.out)
+    except OSError as exc:
+        print(f"could not write report: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     if not shared:
         print("no shared variants to compare", file=sys.stderr)
         return EXIT_USAGE
@@ -613,7 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--locales", nargs="+", default=[INHERIT])
     run_parser.add_argument("--timezones", nargs="+", default=[INHERIT])
     run_parser.add_argument("--repeats", type=int, default=1)
-    run_parser.add_argument("--timeout", type=float, default=300.0)
+    run_parser.add_argument("--timeout", type=_timeout_seconds, default=300.0)
     run_parser.add_argument("--cwd")
     run_parser.add_argument("--gate", choices=["none", "within-host"], default="none")
     run_parser.add_argument("--workload-args", nargs="*", default=[])

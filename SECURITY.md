@@ -1,6 +1,7 @@
 # Security Policy
 
-`scientific-toolkit-mcp` is an MCP gateway. It exposes a local stdio
+`scientific-toolkit` is an MCP gateway (the legacy PyPI distribution was
+named `scientific-toolkit-mcp`). It exposes a local stdio
 transport and an authenticated HTTP transport, and it invokes separately
 installed upstream scientific CLIs. This policy covers the gateway code and
 packaging in this repository, not the ten upstream projects.
@@ -10,7 +11,7 @@ packaging in this repository, not the ten upstream projects.
 | Version | Supported |
 | --- | --- |
 | `0.5.x` | Yes |
-| `0.4.x` | Yes |
+| `0.4.x` | No |
 | `0.3.x` | No |
 | `< 0.3` | No |
 

@@ -36,17 +36,22 @@ def loads(payload: str | bytes) -> Any:
     if isinstance(payload, bytes):
         # MCP wire frames are UTF-8, not UTF-16/UTF-32 guessed by json.loads.
         payload = payload.decode("utf-8")
-    value = json.loads(
-        payload,
-        parse_float=_finite_float,
-        parse_constant=_reject_constant,
-        object_pairs_hook=_unique_keys,
-    )
+    try:
+        value = json.loads(
+            payload,
+            parse_float=_finite_float,
+            parse_constant=_reject_constant,
+            object_pairs_hook=_unique_keys,
+        )
+    except RecursionError as exc:
+        # A deeply nested frame must surface as a parse error the transports
+        # already handle, not kill the handler thread or stdio session.
+        raise ValueError("JSON nesting exceeds the supported depth") from exc
     # JSON accepts escaped unpaired UTF-16 surrogates, but our MCP
     # response channel is UTF-8. Reject these before a reflected request ID
     # can raise UnicodeEncodeError while serializing a response.
     try:
         json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
-    except UnicodeError as exc:
+    except (UnicodeError, RecursionError) as exc:
         raise ValueError("JSON must contain valid UTF-8 Unicode scalars") from exc
     return value

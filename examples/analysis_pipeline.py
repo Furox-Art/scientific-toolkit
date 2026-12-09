@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -74,6 +75,15 @@ def call(tool: str, arguments: dict) -> tuple[bool, dict]:
     return not result.get("isError", False), parsed
 
 
+def _json_object(text) -> dict:
+    """Parse upstream stdout as a JSON object; anything else reads as {}."""
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def show(tool: str, ok: bool, payload: dict, note: str = "") -> None:
     status = "OK  " if ok else "GAP "
     print(f"[{status}] {tool}")
@@ -101,7 +111,10 @@ def installed(cli_key: str) -> bool:
     if shutil.which(program):
         return True
     if cli_key == "axiomize-reason" and env_var not in os.environ:
-        return (REPO_ROOT / ".reason-pkg" / "bin" / "axiomize-reason").is_file()
+        # Prefer the .reason-env wrapper (the intended entrypoint, as in
+        # the gateway); .reason-pkg/bin is only a fallback.
+        return ((REPO_ROOT / ".reason-env" / "bin" / "axiomize-reason").is_file()
+                or (REPO_ROOT / ".reason-pkg" / "bin" / "axiomize-reason").is_file())
     return False
 
 
@@ -115,9 +128,11 @@ def parse_cds_stats(stdout: str) -> dict:
         if len(cells) != 2 or cells[0] in {"stat", ""} or set(cells[0]) <= {"-", "+"}:
             continue
         try:
-            stats[cells[0]] = float(cells[1])
+            value = float(cells[1])
         except ValueError:
             continue
+        if math.isfinite(value):
+            stats[cells[0]] = value
     return stats
 
 
@@ -128,9 +143,11 @@ def parse_cds2_stats(stdout: str) -> dict:
         parts = line.split()
         if len(parts) == 2:
             try:
-                stats[parts[0]] = float(parts[1])
+                value = float(parts[1])
             except ValueError:
                 continue
+            if math.isfinite(value):
+                stats[parts[0]] = value
     return stats
 
 
@@ -185,7 +202,8 @@ def stage_plan_auditor() -> bool:
         auditor = BINS["plan-auditor"]
         program = os.environ.get(auditor[0], auditor[1])
         subprocess.run([program, "request", "init", "--file", "request.json", "."],
-                       cwd=workspace, capture_output=True, text=True, check=False)
+                       cwd=workspace, capture_output=True, text=True, check=False,
+                       timeout=120)
 
         previous = os.environ.get("SCITOOL_WORKSPACE_DIR")
         os.environ["SCITOOL_WORKSPACE_DIR"] = str(workspace)
@@ -226,7 +244,7 @@ def main() -> int:
     show("axiomize_intake", ok, intake)
     if ok:
         try:
-            results["intake_questions"] = json.loads(intake["stdout"]).get("questions", [])
+            results["intake_questions"] = _json_object(intake["stdout"]).get("questions", [])
         except (KeyError, ValueError):
             results["intake_questions"] = []
     else:
@@ -286,7 +304,7 @@ def main() -> int:
     protocol_ok = False
     if ok:
         try:
-            protocol_ok = json.loads(quantum["stdout"]).get("valid") is True
+            protocol_ok = _json_object(quantum["stdout"]).get("valid") is True
         except (KeyError, ValueError):
             protocol_ok = False
         print(f"       packaged contract valid: {protocol_ok}")
@@ -321,11 +339,14 @@ def main() -> int:
          "Conversational control only. This is not factual verification of the result.")
     if ok:
         try:
-            data = json.loads(route["stdout"])
+            data = _json_object(route["stdout"])
+            intent = data.get("intent") if isinstance(data.get("intent"), dict) else {}
+            factored = data.get("factored_action")
+            factored = factored if isinstance(factored, dict) else {}
             results["routing_decision"] = {
-                "intent_kind": data.get("intent", {}).get("kind"),
-                "response_mode": data.get("intent", {}).get("response_mode"),
-                "task_move": data.get("factored_action", {}).get("task_move"),
+                "intent_kind": intent.get("kind"),
+                "response_mode": intent.get("response_mode"),
+                "task_move": factored.get("task_move"),
             }
             print(f"       intent={results['routing_decision']['intent_kind']}, "
                   f"mode={results['routing_decision']['response_mode']}, "

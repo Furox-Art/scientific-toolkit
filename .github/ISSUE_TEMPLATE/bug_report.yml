@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Use this form for defects in the MCP gateway, its transports, adapters,
-        packaging, or documentation. The nine upstream scientific packages are
+        packaging, or documentation. The ten upstream scientific packages are
         separate projects; report their own behavior in their repositories.
 
         If this is a security issue, do not file it publicly. Use the private
@@ -82,6 +82,9 @@ body:
         - "quantum-reasoning-skill"
         - "axiomize-quantum-skills-2.0"
         - "eq-layer"
+        - "literature-evidence-mcp"
+        - "nomosguard"
+        - "scientific-reasoning-auditor"
         - "Not sure"
     validations:
       required: true

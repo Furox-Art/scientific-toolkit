@@ -63,8 +63,11 @@ def test_stdio_server_direct_module_entrypoint_exits_on_eof(
     import sys
 
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"")))
-    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    stdout = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stdout)
     runpy.run_module("scientific_toolkit_mcp.server", run_name="__main__")
+    # EOF with no input frame: clean exit and no spurious response bytes.
+    assert stdout.getvalue() == ""
 
 
 def test_missing_isolated_reason_executable_fails_closed(

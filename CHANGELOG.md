@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The PyPI distribution is `scientific-toolkit`; the legacy
+  `scientific-toolkit-mcp` project remains published for existing installs.
+
+### Fixed
+
+- HTTP transport: a pre-auth `Content-Length` with thousands of digits no
+  longer kills the handler thread without a reply, request headers are
+  read under the body-read timeout, and deeply nested JSON returns a
+  parse error instead of terminating the stdio session.
+- Upstream subprocess output is spooled to bounded temporary files and
+  parsed with the strict JSON decoder; lax upstream JSON (duplicate keys,
+  non-finite numbers) is demoted to raw text instead of a parsed view.
+- `toolkit_catalog` URLs for `nomosguard` and `repocraft` now point at
+  their `evidence-ledger-policy-gate` and `deterministic-recipe-scaffolder`
+  repositories.
+
 ## [0.5.1] - 2026-12-05
 
 ### Changed
@@ -215,3 +233,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MCP tool inventory.
 - Trusted-Publisher PyPI release workflow with build, metadata and installed-wheel
   gates.
+
+[Unreleased]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.2.3...v0.3.0
+[0.2.3]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/Furox-Art/scientific-toolkit/compare/v0.2.0...v0.2.1

@@ -53,6 +53,7 @@ REPOSITORIES = (
     },
     {
         "name": "nomosguard",
+        "repository": "evidence-ledger-policy-gate",
         "role": "Deterministic security reasoning: hash-chained evidence ledger, rule engine, fail-closed policy gate",
         "interface": "python -m nomosguard.mcp_stdio; deterministic, no model calls",
         "tools": ["nomosguard_decide"],
@@ -77,6 +78,7 @@ REPOSITORIES = (
     },
     {
         "name": "repocraft",
+        "repository": "deterministic-recipe-scaffolder",
         "role": "Deterministic Python project scaffolding from validated specifications",
         "interface": "Independent repocraft CLI",
         "tools": [],
@@ -87,5 +89,9 @@ REPOSITORIES = (
 def catalog() -> list[dict]:
     # A shallow dict() would share the nested "tools" lists with REPOSITORIES,
     # so one caller appending to a returned entry would change later responses.
-    return [{**deepcopy(item), "url": f"https://github.com/Furox-Art/{item['name']}"}
+    # "name" is the distribution/module identity the gateway runs; two
+    # entries live in differently named repositories, so the URL comes
+    # from the explicit repository slug when present.
+    return [{**deepcopy(item),
+             "url": f"https://github.com/Furox-Art/{item.get('repository', item['name'])}"}
             for item in REPOSITORIES]

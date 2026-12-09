@@ -42,8 +42,11 @@ environment. Prerelease GitHub releases stay GitHub-only and never reach npm.
 
 ## Publish a release
 
-1. Update `pyproject.toml`'s `project.version` and
-   `scientific_toolkit_mcp/__init__.py`'s `__version__` together.
+1. Update `pyproject.toml`'s `project.version`,
+   `scientific_toolkit_mcp/__init__.py`'s `__version__`, `package.json`'s
+   `version`, `CITATION.cff`'s `version` and `date-released`, and the version
+   mentions in `README.md`/`SKILL.md` together (the npm publish workflow
+   asserts `package.json` == `pyproject`).
 2. Verify the full test suite and the distribution build in CI.
 3. On GitHub, create and **publish a release** with tag `v<version>` (for example,
    `v0.5.1` for version `0.5.1`), targeting the reviewed commit on `main`.
@@ -85,9 +88,13 @@ retry is allowed:
 `cancel-in-progress` is deliberately `false` for this workflow: cancelling a run
 between the sdist and the wheel upload would leave a half-published release.
 
-For subsequent versions, update the version in both locations, tag the new
+For subsequent versions, update the version in all locations listed above,
+   tag the new
 reviewed release, and publish the GitHub release. PyPI disallows replacing a
 previously published version's distributions. Do not recycle version numbers.
+
+After the publish job succeeds, `.github/workflows/sign-release.yml` attaches
+a Sigstore (cosign) bundle for the release distributions.
 
 ## Verify the published artifact
 

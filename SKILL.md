@@ -47,7 +47,7 @@ pip install scientific-toolkit
 pip install axiomize scientific-computing-system
 pip install scientific-computing-system-2.0
 pip install plan-auditor quantum-reasoning-skill eq-layer
-pip install literature-evidence-mcp evidence-ledger-policy-gate
+pip install literature-evidence-mcp evidence-ledger-policy-gate scientific-reasoning-auditor
 ```
 
 The bundled `axiomize-quantum-skills-2.0` may replace the standalone Axiomize CLI;
@@ -126,5 +126,5 @@ Fourteen of the fifteen tools are available remotely.
 ## References
 
 - Repository: https://github.com/Furox-Art/scientific-toolkit
-- PyPI: https://pypi.org/project/scientific-toolkit-mcp/
+- PyPI: https://pypi.org/project/scientific-toolkit/
 - Website: https://www.furoxscientifictoolkit.lovie.me/

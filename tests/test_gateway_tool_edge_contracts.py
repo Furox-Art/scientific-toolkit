@@ -103,11 +103,11 @@ def test_subprocess_results_preserve_truncation_and_missing_json(
 
     def run(*args, **kwargs):
         assert kwargs["stdin"] is subprocess.DEVNULL
-        return SimpleNamespace(
-            stdout='{"incomplete": x' + "extra",
-            stderr="diagnostic\n",
-            returncode=4,
-        )
+        # Output is spooled to bounded temporary files, never captured
+        # whole in memory; the fake writes the same bytes there.
+        kwargs["stdout"].write(b'{"incomplete": x' + b"extra")
+        kwargs["stderr"].write(b"diagnostic\n")
+        return SimpleNamespace(returncode=4)
 
     monkeypatch.setattr(tools.subprocess, "run", run)
     report = tools._call("cds", ["stats", "1,2"])
