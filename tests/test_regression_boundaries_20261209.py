@@ -173,6 +173,10 @@ def _fake_run(stdout_bytes: bytes, stderr_bytes: bytes = b"", returncode: int = 
         b'{"x": ' + b"9" * 5000 + b"}",
         b'{"x": ' + b"[" * 30000 + b"]" * 30000 + b"}",
     ],
+    # Explicit short ids: the auto-generated ones embed the raw payloads,
+    # and the deep-nesting case alone exceeds Windows' 32767-char limit for
+    # the PYTEST_CURRENT_TEST environment variable.
+    ids=["duplicate-key", "nan", "infinity", "huge-float", "huge-int", "deep-nesting"],
 )
 def test_call_demotes_lax_upstream_json(monkeypatch, stdout: bytes) -> None:
     monkeypatch.setattr(tools, "_bin", lambda _: "/fake/tool")

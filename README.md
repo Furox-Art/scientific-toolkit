@@ -36,10 +36,10 @@ name and console script.
 are implemented. The public Render deployment
 [`https://scientific-toolkit.onrender.com/health`](https://scientific-toolkit.onrender.com/health)
 publishes only `status`, `service` and `transport`, not a version or tool
-inventory, so it cannot attest which release is deployed. CI checks that
-endpoint and the anonymous-401 refusal of MCP calls on every run; those checks
-prove deployment plumbing, **not** scientific correctness or external
-Claude/ChatGPT client login.
+inventory, so it cannot attest which release is deployed. The path-filtered
+`real-upstream` workflow checks that endpoint and the anonymous-401 refusal
+of MCP calls; those checks prove deployment plumbing, **not** scientific
+correctness or external Claude/ChatGPT client login.
 The 0.5.1 source is awaiting deployment verification on that service. OAuth
 issuer/JWKS remains **not configured**.
 
@@ -70,9 +70,10 @@ network access. Quote verification, evidence-ledger-policy-gate decisions, and m
 For manuscript audits, send inline Markdown in the `content` field (up to 12,000 characters).
 The audit returns advisory findings with evidence references. The three independent
 developer CLIs are listed in the catalog and installed separately. In
-`toolkit_catalog` output the two MCP-native rows are named by their
-distribution/module identity (`nomosguard`, `repocraft`); the links above point
-at their repositories.
+`toolkit_catalog` output the MCP-native rows keep their distribution/module
+identity (`literature-evidence-mcp`, `nomosguard`); `repocraft` is an
+independent CLI row with an empty tool list. The links above point at their
+repositories.
 
 ## Local installation
 
@@ -138,7 +139,9 @@ To run your own instance instead:
 python -m scientific_toolkit_mcp.http_server
 ```
 
-Required variable: `SCITOOL_MCP_BEARER_TOKEN` (nonempty, kept outside Git).
+Authentication is required: set `SCITOOL_MCP_BEARER_TOKEN` (nonempty, kept
+outside Git), or configure OAuth instead (below) — with OAuth configured the
+bearer token is not required.
 Optional variables: `PORT` (default `8000`) and `SCITOOL_ALLOWED_ORIGINS`
 (comma-separated exact origin URLs). **No web origin is allowed by default.**
 Non-browser clients normally omit `Origin`; browser-origin requests require a
@@ -232,8 +235,10 @@ It exposes read-only plan inspection only for a configured trusted workspace.
   gateway does not invent missing model assumptions or validation outcomes.
 - The two numerical packages have independent statistics adapters; their
   outputs and numerical algorithms are not silently conflated.
-- Each subprocess response includes exit code and stdout. Nonzero exit codes
-  are MCP errors, and `UNKNOWN` is never promoted to a successful verification.
+- Each subprocess response includes an exit code (CLI responses also carry a
+  `stdout` field; MCP subprocess responses carry `calls[].text` instead).
+  Nonzero exit codes are MCP errors, and `UNKNOWN` is never promoted to a
+  successful verification.
 - The bundled reasoning tool's thresholds remain uncalibrated reference defaults.
 - Any compatible AI client can serve as an **orchestrator**, not the validator:
   scientific claims still require reproducible numerical and empirical evidence.
@@ -249,7 +254,9 @@ python -m pytest -q -rs tests/
 
 The `test` extra is declared in `pyproject.toml` and matches the CI install
 (pytest, pytest-cov, `mcp>=2.3.0,<3` and setuptools); the `oauth` extra is also
-required because the OAuth tests import PyJWT.
+required because the OAuth tests import PyJWT. The e2e tests additionally
+need real upstream installs: CI first runs `scripts/render-build.sh` and sets
+`SCITOOL_REASON_BIN`; without upstreams the e2e tests fail rather than skip.
 
 CI exercises JSON-RPC initialization, list/call, 13-project catalog,
 input validation, fail-closed audit defaults, upstream failures, and fake-CLI
@@ -283,8 +290,10 @@ Three CI suites provide progressively stronger, but limited, verification:
    and fail-closed errors. Fake CLI tests are plumbing tests, not scientific evidence.
 2. [Upstream source smoke checks](https://github.com/Furox-Art/scientific-toolkit/actions/workflows/real-upstream.yml)
    install all ten adapter projects from GitHub source separately and invoke their real
-   adapters (CLIs or MCP stdio servers) through the gateway. The Plan Auditor profile checks the installed CLI and refusal
-   to audit an unconfigured plan, *not* successful verification of research.
+   adapters (CLIs or MCP stdio servers) through the gateway. The Plan Auditor
+   profile runs the installed CLI `--help` directly and, through the gateway,
+   only checks the refusal to audit an unconfigured plan — no real adapter
+   execution, and *not* successful verification of research.
    This workflow also checks the live Render `/health` route and ensures that
    unauthenticated MCP tool calls receive HTTP 401.
 3. [Official SDK interoperability](https://github.com/Furox-Art/scientific-toolkit/actions/workflows/sdk-client.yml)
@@ -353,7 +362,7 @@ build script) and all of these private Render environment settings:
 | `SCITOOL_OAUTH_ISSUER` | Trusted provider's HTTPS issuer URI |
 | `SCITOOL_OAUTH_JWKS_URI` | Provider's HTTPS public JWKS endpoint |
 | `SCITOOL_OAUTH_RESOURCE_URI` | `https://scientific-toolkit.onrender.com/mcp` |
-| `SCITOOL_OAUTH_REQUIRED_SCOPE` | `mcp:tools` (provider must issue it) |
+| `SCITOOL_OAUTH_REQUIRED_SCOPE` | `mcp:tools` (optional; this is the default) |
 
 The gateway checks signature, audience, issuer, subject, expiration and scope,
 and still recognizes the administrator's original bearer token. The server
@@ -383,7 +392,8 @@ building, metadata validation, and an installed-wheel smoke test. See
 [PyPI publishing setup](docs/pypi-publishing.md) for the exact publisher fields
 and release procedure. After a successful PyPI publish, the separate
 `sign-release` workflow attaches a Sigstore (cosign) bundle for the release
-artifacts.
+artifacts. The same version also publishes to npm via Trusted Publishing
+(`npm-publish.yml`, stable releases only).
 
 Installing the gateway does not install the ten upstream adapters:
 use `toolkit_doctor` to distinguish available programs from missing ones.
