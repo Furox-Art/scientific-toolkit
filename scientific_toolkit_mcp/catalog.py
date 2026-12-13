@@ -1,6 +1,6 @@
 """Explicit catalog: original repositories remain independent and unchanged."""
 
-from copy import deepcopy
+from typing import Any
 
 REPOSITORIES = (
     {
@@ -86,12 +86,21 @@ REPOSITORIES = (
 )
 
 
+def _copy_catalog_value(value: Any) -> Any:
+    """Copy a JSON-like catalog value (dict/list containers, scalar leaves)."""
+    if isinstance(value, dict):
+        return {key: _copy_catalog_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_catalog_value(item) for item in value]
+    return value
+
+
 def catalog() -> list[dict]:
     # A shallow dict() would share the nested "tools" lists with REPOSITORIES,
     # so one caller appending to a returned entry would change later responses.
     # "name" is the distribution/module identity the gateway runs; two
     # entries live in differently named repositories, so the URL comes
     # from the explicit repository slug when present.
-    return [{**deepcopy(item),
+    return [{**_copy_catalog_value(item),
              "url": f"https://github.com/Furox-Art/{item.get('repository', item['name'])}"}
             for item in REPOSITORIES]
