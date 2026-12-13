@@ -661,7 +661,8 @@ def _doctor(_args: dict) -> dict:
 
 
 def _catalog(args: dict) -> dict:
-    return {"count": len(catalog()), "repositories": catalog(),
+    entries = catalog()
+    return {"count": len(entries), "repositories": entries,
             "integration_note": "Original repositories are unchanged; bundled Axiomize variant is not registered twice."}
 
 
