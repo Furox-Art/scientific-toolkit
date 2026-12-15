@@ -82,7 +82,9 @@ jobs:
         # Same extra the local and pull-request test paths use; the ad-hoc
         # pytest/pytest-cov/mcp install is gone so the release cannot resolve a
         # different MCP SDK than CI.
-        run: python -m pip install -e ".[test]"
+        run: |
+          python -m pip install --no-deps -e ".[test]"
+          python -m pip install -c constraints.txt -r constraints.txt
       - name: Verify MCP server and real adapters without skips
         env:
           SCITOOL_REASON_BIN: ${{ github.workspace }}/.reason-env/bin/axiomize-reason

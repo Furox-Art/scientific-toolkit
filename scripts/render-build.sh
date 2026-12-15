@@ -39,7 +39,8 @@ else
   upstream_specs=(axiomize scientific-computing-system scientific-computing-system-2.0 plan-auditor quantum-reasoning-skill eq-layer literature-evidence-mcp nomosguard scientific-reasoning-auditor "PyYAML==6.0.3")
   reason_spec=axiomize-quantum-skills-2.0
 fi
-python -m pip install "${pip_cache_flag[@]}" -e '.[oauth]'
+python -m pip install "${pip_cache_flag[@]}" --no-deps -e '.[oauth]'
+python -m pip install "${pip_cache_flag[@]}" -c constraints.txt -r constraints.txt
 python -m pip install "${pip_cache_flag[@]}" "${upstream_specs[@]}"
 # The Render runtime already uses a virtual environment. A nested venv cannot
 # inherit dependencies from that outer environment. Isolate the bundled module

@@ -36,7 +36,9 @@ jobs:
       - name: Install test prerequisites from the package test extra
         # The test extra is the single source of truth for pytest, coverage and
         # the MCP SDK version, so CI cannot drift from a local `.[test]` install.
-        run: python -m pip install -e ".[test]"
+        run: |
+          python -m pip install --no-deps -e ".[test]"
+          python -m pip install -c constraints.txt -r constraints.txt
       - name: Run tests with 100% branch coverage and no skips
         env:
           SCITOOL_REASON_BIN: ${{ github.workspace }}/.reason-env/bin/axiomize-reason
